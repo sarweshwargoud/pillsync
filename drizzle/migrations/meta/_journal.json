@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796226258064,
+      "tag": "0000_pillsync_core_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796228743149,
+      "tag": "0001_audit_settings_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796229110762,
+      "tag": "0002_demo_missed_dose_alerts",
+      "breakpoints": true
+    }
+  ]
+}
