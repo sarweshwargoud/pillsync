@@ -1,0 +1,128 @@
+import asyncio
+from contextlib import asynccontextmanager
+import logging
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.config import settings
+from app.core.database import Base, SessionLocal, engine
+import app.models  # noqa: F401
+from app.middleware.request_logging import RequestLoggingMiddleware
+from app.routers import (
+    adherence,
+    admin,
+    analytics,
+    auth,
+    caregivers,
+    medications,
+    notifications,
+    patients,
+    prescriptions,
+    refills,
+    reminders,
+    schedules,
+    sync,
+    users,
+    voice,
+)
+from app.services.demo_service import ensure_demo_accounts
+from app.services.reminder_service import process_medication_reminders
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+logger = logging.getLogger("pillsync")
+
+
+async def _reminder_loop(stop_event: asyncio.Event):
+    while not stop_event.is_set():
+        try:
+            db = SessionLocal()
+            try:
+                process_medication_reminders(db)
+            finally:
+                db.close()
+        except Exception as exc:
+            logger.warning("Background reminder tick error: %s", exc)
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=max(15, settings.REMINDER_POLL_SECONDS))
+        except asyncio.TimeoutError:
+            continue
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
+    Base.metadata.create_all(bind=engine)
+
+    if settings.AUTO_SEED_DEMO:
+        db = SessionLocal()
+        try:
+            ensure_demo_accounts(db)
+        except Exception as exc:
+            logger.warning("Demo auto-seed skipped: %s", exc)
+        finally:
+            db.close()
+
+    stop_event = asyncio.Event()
+    scheduler_task = None
+    if settings.ENABLE_SCHEDULER:
+        scheduler_task = asyncio.create_task(_reminder_loop(stop_event))
+
+    try:
+        yield
+    finally:
+        stop_event.set()
+        if scheduler_task:
+            scheduler_task.cancel()
+            try:
+                await scheduler_task
+            except asyncio.CancelledError:
+                pass
+
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    version="2.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$" if settings.ENVIRONMENT == "development" else None,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.add_middleware(RequestLoggingMiddleware)
+
+api_prefix = settings.API_PREFIX
+app.include_router(auth.router, prefix=api_prefix)
+app.include_router(users.router, prefix=api_prefix)
+app.include_router(patients.router, prefix=api_prefix)
+app.include_router(caregivers.router, prefix=api_prefix)
+app.include_router(medications.router, prefix=api_prefix)
+app.include_router(schedules.router, prefix=api_prefix)
+app.include_router(adherence.doses_router, prefix=api_prefix)
+app.include_router(adherence.adherence_router, prefix=api_prefix)
+app.include_router(prescriptions.router, prefix=api_prefix)
+app.include_router(refills.router, prefix=api_prefix)
+app.include_router(notifications.router, prefix=api_prefix)
+app.include_router(reminders.router, prefix=api_prefix)
+app.include_router(analytics.router, prefix=api_prefix)
+app.include_router(admin.router, prefix=api_prefix)
+app.include_router(voice.router, prefix=api_prefix)
+app.include_router(sync.router, prefix=api_prefix)
+
+
+@app.get("/health")
+@app.get(f"{api_prefix}/health")
+def health_check():
+    return {
+        "status": "ok",
+        "environment": settings.ENVIRONMENT,
+        "database": "sqlite" if settings.is_sqlite else "postgresql",
+    }

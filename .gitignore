@@ -30,3 +30,29 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+
+# Python / FastAPI backend
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+*.db
+*.sqlite
+*.sqlite3
+backend/uploads/
+backend/*.db
+
+# Frontend build output
+frontend/dist/
+frontend/node_modules/
+

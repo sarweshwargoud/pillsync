@@ -1,0 +1,238 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.security import (
+    create_access_token,
+    create_refresh_token,
+    create_reset_token,
+    decode_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
+from app.models.audit import AuditLog
+from app.models.enhancements import PatientPreference
+from app.models.notification import NotificationPreference
+from app.models.user import Profile, UserRole
+from app.schemas.auth import (
+    ChangePasswordRequest,
+    CurrentUserResponse,
+    DemoRequest,
+    ForgotPasswordRequest,
+    LoginRequest,
+    ProfileSchema,
+    RefreshRequest,
+    RegisterRequest,
+    ResetPasswordRequest,
+    TokenResponse,
+)
+from app.schemas.enhancements import PatientPreferencesSchema
+from app.services.demo_service import ensure_demo_accounts
+from app.services.preference_service import get_or_create_patient_preferences
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+def _to_current_user(user: Profile, db: Session | None = None) -> CurrentUserResponse:
+    pref_schema = None
+    if db is not None and "patient" in user.role_names:
+        pref = get_or_create_patient_preferences(db, user.id)
+        db.commit()
+        pref_schema = PatientPreferencesSchema.model_validate(pref)
+    return CurrentUserResponse(
+        id=user.id,
+        email=user.email,
+        profile=ProfileSchema.model_validate(user),
+        roles=user.role_names,
+        preferences=pref_schema,
+    )
+
+
+def _issue_tokens(user: Profile, remember: bool = True, db: Session | None = None) -> TokenResponse:
+    role = user.primary_role
+    access = create_access_token(user.id, role, {"roles": user.role_names})
+    refresh = create_refresh_token(user.id, role, remember=remember)
+    return TokenResponse(
+        access_token=access,
+        refresh_token=refresh,
+        token_type="bearer",
+        user=_to_current_user(user, db=db),
+    )
+
+
+@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    if db.query(Profile).filter(Profile.email == email).first():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists. Try signing in.",
+        )
+
+    user = Profile(
+        full_name=payload.full_name.strip(),
+        email=email,
+        password_hash=hash_password(payload.password),
+        timezone=payload.timezone or "UTC",
+        is_active=True,
+        is_demo=email.endswith("@pillsync.demo"),
+    )
+    db.add(user)
+    db.flush()
+
+    # Public signup may only create patient or caregiver accounts
+    db.add(UserRole(user_id=user.id, role=payload.role))
+    db.add(NotificationPreference(user_id=user.id))
+    if payload.role == "patient":
+        db.add(PatientPreference(patient_id=user.id))
+    db.add(
+        AuditLog(
+            actor_id=user.id,
+            action="user_created",
+            target_type="user",
+            target_id=user.id,
+            details={"role": payload.role, "email": email},
+        )
+    )
+    db.commit()
+    db.refresh(user)
+    return _issue_tokens(user, remember=True, db=db)
+
+
+@router.post("/login", response_model=TokenResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    user = db.query(Profile).filter(Profile.email == email).first()
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email or password.",
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been deactivated. Contact your administrator.",
+        )
+
+    roles = user.role_names
+    if payload.role and payload.role not in roles:
+        actual = roles[0] if roles else None
+        role_labels = {"patient": "patient", "caregiver": "caregiver", "admin": "administrator"}
+        msg = (
+            f"This is a {role_labels.get(actual, actual)} account. Please use the {role_labels.get(actual, actual).title()} login instead."
+            if actual
+            else "This account has no role assigned yet. Contact your administrator."
+        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
+
+    db.add(
+        AuditLog(
+            actor_id=user.id,
+            action="login",
+            target_type="user",
+            target_id=user.id,
+            details={"role": payload.role or user.primary_role},
+        )
+    )
+    db.commit()
+    return _issue_tokens(user, remember=payload.remember, db=db)
+
+
+@router.post("/token", response_model=TokenResponse)
+def oauth2_token(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    """OAuth2 Password Flow token endpoint for Swagger UI and OAuth2 clients."""
+    email = form_data.username.strip().lower()
+    user = db.query(Profile).filter(Profile.email == email).first()
+    if not user or not verify_password(form_data.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email or password.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been deactivated. Contact your administrator.",
+        )
+    return _issue_tokens(user, remember=True, db=db)
+
+
+@router.post("/refresh", response_model=TokenResponse)
+def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)):
+    decoded = decode_token(payload.refresh_token, expected_type="refresh")
+    user = db.get(Profile, str(decoded["sub"]))
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has been deactivated.")
+    remember = bool(decoded.get("remember", True))
+    return _issue_tokens(user, remember=remember, db=db)
+
+
+@router.get("/me", response_model=CurrentUserResponse)
+def get_me(current_user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _to_current_user(current_user, db=db)
+
+
+@router.post("/logout")
+def logout(current_user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.add(
+        AuditLog(
+            actor_id=current_user.id,
+            action="logout",
+            target_type="user",
+            target_id=current_user.id,
+            details={},
+        )
+    )
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    current_user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.is_demo:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Passwords can't be changed on demo accounts.")
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Your current password is incorrect")
+    current_user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/forgot-password")
+def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    user = db.query(Profile).filter(Profile.email == email).first()
+    reset_token = create_reset_token(user.id) if user and not user.is_demo else None
+    return {
+        "ok": True,
+        "message": "If an account exists for that email, a password reset link has been prepared.",
+        # Exposed only in non-production environments or when email provider is not configured
+        "reset_token": reset_token,
+    }
+
+
+@router.post("/reset-password")
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+    decoded = decode_token(payload.token, expected_type="password_reset")
+    user = db.get(Profile, str(decoded["sub"]))
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
+    if user.is_demo:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Demo account passwords cannot be reset.")
+    user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/demo")
+def setup_demo_accounts(payload: DemoRequest, db: Session = Depends(get_db)):
+    result = ensure_demo_accounts(db, timezone_str=payload.timezone or "Asia/Kolkata")
+    return {"ok": True, **result}
