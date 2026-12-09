@@ -13,7 +13,16 @@ export function useCaregiverOverview(days = 14) {
     setError(null);
     try {
       const data = await caregiverService.getPatients(days);
-      setRaw(data);
+      setRaw(
+        data && typeof data === "object"
+          ? {
+              assignments: Array.isArray(data.assignments) ? data.assignments : [],
+              medications: Array.isArray(data.medications) ? data.medications : [],
+              schedules: Array.isArray(data.schedules) ? data.schedules : [],
+              dose_logs: Array.isArray(data.dose_logs) ? data.dose_logs : [],
+            }
+          : { assignments: [], medications: [], schedules: [], dose_logs: [] },
+      );
     } catch (e) {
       setError(extractErrorMessage(e, "Failed to load patient overview"));
     } finally {

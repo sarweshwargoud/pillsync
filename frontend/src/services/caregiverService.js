@@ -33,6 +33,22 @@ export const caregiverService = {
     const { data } = await api.get("/caregivers/permissions");
     return data;
   },
+  async assignPatientByEmail(payload) {
+    const { data } = await api.post("/caregivers/patients/assign-by-email", payload);
+    return data;
+  },
+  async invitePatient(payload) {
+    const { data } = await api.post("/caregivers/patients/invite", payload);
+    return data;
+  },
+  async previewInvite(token) {
+    const { data } = await api.get("/caregivers/invite-preview", { params: { token } });
+    return data;
+  },
+  async acceptInvite(token) {
+    const { data } = await api.post("/caregivers/accept-invite", { token });
+    return data;
+  },
 };
 
 export const notificationService = {

@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 FontSizeType = Literal["normal", "large", "extra_large"]
 ContrastType = Literal["standard", "high"]
+ManagementPrefType = Literal["independent", "caregiver_assisted", "both"]
 
 
 class PatientPreferencesSchema(BaseModel):
@@ -17,6 +18,7 @@ class PatientPreferencesSchema(BaseModel):
     contrast_preference: ContrastType = "standard"
     voice_enabled: bool = True
     onboarding_completed: bool = False
+    management_preference: ManagementPrefType = "independent"
     quiet_hours_start: Optional[str] = None
     quiet_hours_end: Optional[str] = None
     escalation_enabled: bool = True
@@ -30,6 +32,7 @@ class PatientPreferencesUpdate(BaseModel):
     contrast_preference: Optional[ContrastType] = None
     voice_enabled: Optional[bool] = None
     onboarding_completed: Optional[bool] = None
+    management_preference: Optional[ManagementPrefType] = None
     quiet_hours_start: Optional[str] = Field(default=None, pattern=r"^(\d{2}:\d{2})?$")
     quiet_hours_end: Optional[str] = Field(default=None, pattern=r"^(\d{2}:\d{2})?$")
     escalation_enabled: Optional[bool] = None

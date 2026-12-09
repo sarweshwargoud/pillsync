@@ -6,6 +6,7 @@ from app.core.config import settings
 from app.models.medication import DoseLog, Medication, MedicationSchedule
 from app.models.user import CaregiverAssignment, Profile
 from app.services.analytics_service import summarize_adherence
+from app.services.gemini_service import generate_text as gemini_generate_text
 from app.services.refill_service import predict_refill, scheduled_doses_per_day
 from app.utils.time_utils import diff_days_ymd, dow_js, ymd_in_tz, zoned_to_utc
 
@@ -186,22 +187,26 @@ def ask_caregiver_assistant(db: Session, caregiver_id: str, question: str) -> di
         lines = [summary["summary_text"], *[f"- {p['sentence']}" for p in summary["patients"]]]
         return {"reply": "\n".join(lines), "scope_patient_count": len(assignments)}
 
+    context_lines = [summary["summary_text"], *[p["sentence"] for p in summary["patients"]]]
+    system_prompt = (
+        "You are PillSync Caregiver Assistant. Answer strictly using the assigned patients' data below. "
+        "Never suggest altering dosages or prescriptions.\n\nDATA:\n" + "\n".join(context_lines)
+    )
+
+    if settings.gemini_configured:
+        reply, _err = gemini_generate_text(q, system_instruction=system_prompt, max_output_tokens=600)
+        if reply:
+            return {"reply": reply, "scope_patient_count": len(assignments)}
+
     if settings.OPENAI_API_KEY:
         try:
             from openai import OpenAI
 
-            context_lines = [summary["summary_text"], *[p["sentence"] for p in summary["patients"]]]
             client = OpenAI(api_key=settings.OPENAI_API_KEY)
             resp = client.chat.completions.create(
                 model=settings.OPENAI_MODEL,
                 messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            "You are PillSync Caregiver Assistant. Answer strictly using the assigned patients' data below. "
-                            "Never suggest altering dosages or prescriptions.\n\nDATA:\n" + "\n".join(context_lines)
-                        ),
-                    },
+                    {"role": "system", "content": system_prompt},
                     {"role": "user", "content": q},
                 ],
                 temperature=0.2,

@@ -82,10 +82,11 @@ export const prescriptionService = {
     const { data } = await api.get("/prescriptions", { params: patientId ? { patient_id: patientId } : {} });
     return data;
   },
-  async upload(file, verificationStatus = "pending") {
+  async upload(file, verificationStatus = "pending", patientId = null) {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("verification_status", verificationStatus);
+    if (patientId) formData.append("patient_id", patientId);
     const { data } = await api.post("/prescriptions/upload", formData, {
       headers: { "Content-Type": "multipart/form-data" },
     });

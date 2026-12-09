@@ -3,9 +3,12 @@ from typing import Optional
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.permissions import has_permission
+from app.models.audit import AuditLog
 from app.models.enhancements import InventoryTransaction, MedicationScheduleVersion
 from app.models.medication import DoseLog, Medication, MedicationSchedule, StockAdjustment
 from app.models.user import CaregiverAssignment, Profile
+from app.services.notification_service import dispatch_notification
 from app.services.refill_service import sync_inventory_and_prediction
 
 
@@ -24,44 +27,123 @@ def get_accessible_patient_ids(db: Session, user: Profile) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
-def assert_can_read_patient(db: Session, user: Profile, patient_id: str) -> None:
-    if user.id == patient_id and "patient" in user.role_names:
-        return
-    if "caregiver" in user.role_names:
-        link = (
-            db.query(CaregiverAssignment)
-            .filter(
-                CaregiverAssignment.caregiver_id == user.id,
-                CaregiverAssignment.patient_id == patient_id,
-                CaregiverAssignment.status == "active",
-            )
-            .first()
+def get_active_assignment(db: Session, caregiver_id: str, patient_id: str) -> Optional[CaregiverAssignment]:
+    return (
+        db.query(CaregiverAssignment)
+        .filter(
+            CaregiverAssignment.caregiver_id == caregiver_id,
+            CaregiverAssignment.patient_id == patient_id,
+            CaregiverAssignment.status == "active",
         )
-        if link:
-            return
+        .first()
+    )
+
+
+def assert_patient_permission(
+    db: Session,
+    user: Profile,
+    patient_id: str,
+    permission: str = "view_medications",
+) -> Optional[CaregiverAssignment]:
+    """Validate that user is either the owner patient or an actively assigned caregiver with the permission."""
+    if user.id == patient_id and "patient" in user.role_names:
+        return None
+    if "caregiver" in user.role_names:
+        link = get_active_assignment(db, user.id, patient_id)
+        if not link:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have an active assignment for this patient.",
+            )
+        if not has_permission(link, permission):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"You do not have the '{permission}' permission for this patient.",
+            )
+        return link
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to this patient's records.")
 
 
+def assert_can_read_patient(db: Session, user: Profile, patient_id: str) -> None:
+    assert_patient_permission(db, user, patient_id, "view_medications")
+
+
 def assert_can_manage_stock(db: Session, user: Profile, patient_id: str) -> None:
-    if user.id == patient_id and "patient" in user.role_names:
-        return
-    if "caregiver" in user.role_names:
-        link = (
-            db.query(CaregiverAssignment)
-            .filter(
-                CaregiverAssignment.caregiver_id == user.id,
-                CaregiverAssignment.patient_id == patient_id,
-                CaregiverAssignment.status == "active",
-                CaregiverAssignment.can_manage_stock.is_(True),
-            )
-            .first()
-        )
-        if link:
-            return
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="You don't have permission to update this patient's stock.",
+    assert_patient_permission(db, user, patient_id, "manage_refills")
+
+
+def record_clinical_audit(
+    db: Session,
+    *,
+    actor: Profile,
+    patient_id: str,
+    action: str,
+    target_type: str,
+    target_id: Optional[str],
+    previous_values: Optional[dict] = None,
+    updated_values: Optional[dict] = None,
+    details: Optional[dict] = None,
+) -> AuditLog:
+    source = "patient" if actor.id == patient_id else ("caregiver" if "caregiver" in actor.role_names else "admin")
+    entry = AuditLog(
+        actor_id=actor.id,
+        patient_id=patient_id,
+        action=action,
+        target_type=target_type,
+        target_id=target_id,
+        source=source,
+        previous_values=previous_values,
+        updated_values=updated_values,
+        details=details or {},
     )
+    db.add(entry)
+    return entry
+
+
+def notify_care_team_event(
+    db: Session,
+    *,
+    patient_id: str,
+    actor: Profile,
+    title: str,
+    patient_message: str,
+    caregiver_message: str,
+    medication_id: Optional[str] = None,
+    notification_type: str = "caregiver",
+) -> None:
+    """Send privacy-safe activity notifications between patient and permitted caregivers."""
+    if actor.id != patient_id:
+        dispatch_notification(
+            db,
+            user_id=patient_id,
+            title=title,
+            message=patient_message,
+            notification_type=notification_type,
+            related_patient_id=patient_id,
+            related_medication_id=medication_id,
+        )
+
+    assignments = (
+        db.query(CaregiverAssignment)
+        .filter(
+            CaregiverAssignment.patient_id == patient_id,
+            CaregiverAssignment.status == "active",
+        )
+        .all()
+    )
+    for link in assignments:
+        if link.caregiver_id == actor.id:
+            continue
+        if has_permission(link, "receive_notifications"):
+            dispatch_notification(
+                db,
+                user_id=link.caregiver_id,
+                title=title,
+                message=caregiver_message,
+                notification_type=notification_type,
+                related_patient_id=patient_id,
+                related_medication_id=medication_id,
+            )
 
 
 def apply_stock_adjustment(
@@ -245,6 +327,7 @@ def sync_medication_schedules(
     times: list[str],
     days_of_week: list[int],
     timezone_str: str,
+    created_by: Optional[str] = None,
 ) -> None:
     desired = sorted({t[:5] for t in times if t}) if med.frequency != "as_needed" else []
     existing = db.query(MedicationSchedule).filter(MedicationSchedule.medication_id == med.id).all()
@@ -268,6 +351,7 @@ def sync_medication_schedules(
                     days_of_week=days_of_week,
                     timezone=timezone_str,
                     is_active=True,
+                    created_by=created_by,
                 )
             )
     db.flush()

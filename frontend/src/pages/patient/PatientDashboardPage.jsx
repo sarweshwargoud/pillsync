@@ -11,6 +11,7 @@ import { PageSkeleton } from "@/components/app/PageSkeleton";
 import { TakenMissedChart } from "@/components/app/charts";
 import { DoseCard } from "@/components/patient/DoseCard";
 import { SeniorDashboard } from "@/components/patient/SeniorDashboard";
+import { FamilyCaregiverAccessSection } from "@/components/shared/FamilyCaregiverAccessSection";
 import { usePreferences } from "@/context/PreferencesContext";
 import { usePatientData } from "@/hooks/usePatientData";
 import { useMe, useMyTz } from "@/hooks/useMe";
@@ -316,6 +317,8 @@ export function PatientDashboardPage() {
           )}
         </SectionCard>
       </div>
+
+      <FamilyCaregiverAccessSection compact onChanged={() => void reload()} />
     </div>
   );
 }

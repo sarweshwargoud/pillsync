@@ -2,13 +2,54 @@ import io
 import json
 import logging
 import re
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from PIL import Image, ImageFilter, ImageOps
+from pydantic import BaseModel, Field
 
 from app.core.config import settings
+from app.services.gemini_service import extract_prescription_multimodal
 
 logger = logging.getLogger(__name__)
+
+
+class _ExtractedMedicineSchema(BaseModel):
+    name: str
+    dosage: str = ""
+    dose_quantity: Optional[float] = None
+    quantity: Optional[float] = None
+    frequency: Literal[
+        "once_daily",
+        "twice_daily",
+        "three_times_daily",
+        "four_times_daily",
+        "weekly",
+        "as_needed",
+        "custom",
+        "unknown",
+    ] = "unknown"
+    times_per_day: Optional[int] = None
+    duration_days: Optional[int] = None
+    food_instructions: Literal[
+        "before_food",
+        "after_food",
+        "with_food",
+        "empty_stomach",
+        "any",
+        "unknown",
+    ] = "unknown"
+    instructions: str = ""
+    uncertain_fields: list[str] = Field(default_factory=list)
+
+
+class _PrescriptionExtractionSchema(BaseModel):
+    is_prescription: bool
+    legibility: Literal["clear", "partly_unclear", "unreadable"] = "clear"
+    prescriber: Optional[str] = None
+    prescription_date: Optional[str] = None
+    patient_name: Optional[str] = None
+    raw_text: str = ""
+    medicines: list[_ExtractedMedicineSchema] = Field(default_factory=list)
 
 FREQS = [
     "once_daily",
@@ -227,6 +268,28 @@ def parse_prescription_text_spacy(raw_text: str) -> dict[str, Any]:
     }
 
 
+def _refine_with_gemini(file_bytes: bytes, mime_type: str, raw_text: str) -> tuple[Optional[dict[str, Any]], Optional[str]]:
+    if not settings.gemini_configured:
+        return None, None
+    prompt = (
+        "Extract prescription details from this medical prescription image/document into strict JSON matching the schema. "
+        "Set is_prescription=false if the file is not a prescription or medicine label. "
+        "Never invent unclear values; put uncertain fields in uncertain_fields."
+    )
+    refined, err = extract_prescription_multimodal(
+        file_bytes=file_bytes,
+        mime_type=mime_type,
+        raw_text=raw_text,
+        schema=_PrescriptionExtractionSchema.model_json_schema(),
+        prompt=prompt,
+    )
+    if refined and isinstance(refined.get("medicines"), list):
+        if raw_text and not refined.get("raw_text"):
+            refined["raw_text"] = raw_text
+        return refined, None
+    return None, err
+
+
 def _refine_with_openai(raw_text: str) -> Optional[dict[str, Any]]:
     if not settings.OPENAI_API_KEY or not raw_text.strip():
         return None
@@ -257,8 +320,21 @@ def _refine_with_openai(raw_text: str) -> Optional[dict[str, Any]]:
 
 
 def recognize_prescription_bytes(file_bytes: bytes, mime_type: str) -> dict[str, Any]:
-    raw_text = extract_text_with_tesseract(file_bytes, mime_type)
+    raw_text = ""
+    try:
+        raw_text = extract_text_with_tesseract(file_bytes, mime_type)
+    except Exception as exc:
+        logger.warning("Tesseract OCR skipped: %s", exc)
+        if not settings.gemini_configured:
+            raise
+
+    gemini_res, gemini_err = _refine_with_gemini(file_bytes, mime_type, raw_text)
+    if gemini_res:
+        return gemini_res
+
     if not raw_text.strip():
+        if gemini_err:
+            raise RuntimeError(gemini_err)
         return {
             "is_prescription": False,
             "legibility": "unreadable",

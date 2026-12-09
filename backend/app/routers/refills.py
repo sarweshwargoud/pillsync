@@ -18,6 +18,8 @@ from app.services.medicine_service import (
     apply_stock_adjustment,
     assert_can_manage_stock,
     assert_can_read_patient,
+    notify_care_team_event,
+    record_clinical_audit,
 )
 from app.services.refill_service import sync_inventory_and_prediction
 
@@ -89,6 +91,26 @@ def update_stock(
         reason=reason,
         note=note_val,
         tz=tz,
+    )
+    record_clinical_audit(
+        db,
+        actor=current_user,
+        patient_id=med.patient_id,
+        action="stock_adjusted",
+        target_type="stock_adjustment",
+        target_id=adj.id,
+        previous_values={"quantity_available": current_qty},
+        updated_values={"quantity_available": med.quantity_available, "reason": reason},
+    )
+    notify_care_team_event(
+        db,
+        patient_id=med.patient_id,
+        actor=current_user,
+        title="Medicine stock updated",
+        patient_message=f"{current_user.full_name} updated stock count for one of your medicines.",
+        caregiver_message=f"{patient.full_name if patient else 'A patient'}'s refill inventory was updated.",
+        medication_id=med.id,
+        notification_type="refill",
     )
     db.commit()
     db.refresh(adj)

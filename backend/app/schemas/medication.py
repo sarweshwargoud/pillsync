@@ -60,10 +60,12 @@ class ScheduleSchema(BaseModel):
     days_of_week: list[int]
     timezone: str
     is_active: bool
+    created_by: Optional[str] = None
     created_at: datetime
 
 
 class MedicationCreate(BaseModel):
+    patient_id: Optional[str] = None
     name: str = Field(min_length=1, max_length=120)
     category: MedicationCategory = "Others"
     dosage: str = Field(default="", max_length=60)
@@ -128,6 +130,8 @@ class MedicationSchema(BaseModel):
     low_stock_days: int
     refill_lead_days: int
     is_active: bool
+    created_by: Optional[str] = None
+    verified_by: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -204,6 +208,8 @@ class PrescriptionSchema(BaseModel):
 
     id: str
     patient_id: str
+    uploaded_by: Optional[str] = None
+    verified_by: Optional[str] = None
     file_path: Optional[str] = None
     file_name: Optional[str] = None
     mime_type: Optional[str] = None

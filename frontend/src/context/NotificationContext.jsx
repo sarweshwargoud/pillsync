@@ -17,8 +17,8 @@ export function NotificationProvider({ children }) {
     setLoading(true);
     try {
       const data = await notificationService.list();
-      setNotifications(data);
-      return data;
+      setNotifications(Array.isArray(data) ? data : []);
+      return Array.isArray(data) ? data : [];
     } catch {
       return [];
     } finally {

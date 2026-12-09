@@ -100,3 +100,45 @@ def test_reminder_engine_runs_idempotently(db_session):
     assert res2["reminders"] == 0
     assert res2["low_stock"] == 0
     assert res2["expiry"] == 0
+
+
+def test_gemini_assistant_and_ocr_wiring(db_session, monkeypatch):
+    from types import SimpleNamespace
+    from app.core.config import settings
+    from app.models.user import Profile
+    from app.services import ai_service, gemini_service, ocr_service
+
+    patient = db_session.query(Profile).filter(Profile.email == "patient@pillsync.demo").first()
+    assert patient is not None
+
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-gemini-key")
+
+    captured = {}
+
+    class FakeInteractions:
+        def create(self, **kwargs):
+            captured["kwargs"] = kwargs
+            if "response_format" in kwargs:
+                return SimpleNamespace(
+                    output_text='{"is_prescription": true, "legibility": "clear", "prescriber": "Dr. Rao", "prescription_date": "2026-12-08", "patient_name": "Alex Morgan", "raw_text": "Metformin 500 mg", "medicines": [{"name": "Metformin", "dosage": "500 mg", "dose_quantity": 1, "quantity": 30, "frequency": "twice_daily", "times_per_day": 2, "duration_days": 15, "food_instructions": "with_food", "instructions": "Take with meals", "uncertain_fields": []}]}'
+                )
+            return SimpleNamespace(output_text="Take Metformin 500 mg at 8:30 AM and 8:00 PM with food.")
+
+    monkeypatch.setattr(gemini_service, "_get_client", lambda: SimpleNamespace(interactions=FakeInteractions()))
+
+    res = ai_service.ask_health_assistant(
+        db_session,
+        patient.id,
+        [{"role": "user", "content": "When should I take Metformin?"}],
+    )
+    assert res["provider"] == "gemini"
+    assert "Metformin" in res["reply"]
+    assert captured["kwargs"]["model"] == settings.GEMINI_MODEL
+    assert captured["kwargs"]["store"] is False
+
+    # Multimodal OCR extraction fallback when Tesseract isn't invoked
+    monkeypatch.setattr(ocr_service, "extract_text_with_tesseract", lambda *_a, **_kw: "")
+    extracted = ocr_service.recognize_prescription_bytes(b"fake-image-bytes", "image/jpeg")
+    assert extracted["is_prescription"] is True
+    assert extracted["medicines"][0]["name"] == "Metformin"
+    assert captured["kwargs"]["response_format"]["mime_type"] == "application/json"

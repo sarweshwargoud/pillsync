@@ -1,5 +1,7 @@
 from functools import lru_cache
 from typing import List
+from urllib.parse import urlparse
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,10 +17,19 @@ class Settings(BaseSettings):
     DEBUG: bool = False
     API_PREFIX: str = "/api"
     FRONTEND_URL: str = "http://localhost:5173"
-    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173"
+    CORS_ORIGINS: str = (
+        "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173,"
+        "http://127.0.0.1:5174,https://pillsync-ivory.vercel.app"
+    )
 
     # Database: SQLite for local dev, PostgreSQL for production
     DATABASE_URL: str = "sqlite:///./pillsync.db"
+
+    # Supabase (PostgreSQL / Storage / API)
+    SUPABASE_URL: str = ""
+    SUPABASE_PUBLISHABLE_KEY: str = ""
+    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    SUPABASE_STORAGE_BUCKET: str = "pillsync-uploads"
 
     # JWT / Auth
     SECRET_KEY: str = "pillsync-dev-secret-change-in-production-min-32-chars"
@@ -37,6 +48,8 @@ class Settings(BaseSettings):
     REMINDER_POLL_SECONDS: int = 60
 
     # AI & OCR
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4o-mini"
     TESSERACT_CMD: str = ""
@@ -59,11 +72,41 @@ class Settings(BaseSettings):
     BHASHINI_INFERENCE_API_KEY: str = ""
     BHASHINI_PIPELINE_URL: str = "https://meity-auth.ulcacontrib.org/ulca/apis/v0/model/getModelsPipeline"
 
+    @model_validator(mode="after")
+    def _normalize_deployment_settings(self) -> "Settings":
+        url = (self.DATABASE_URL or "").strip()
+        if url.startswith("postgres://"):
+            url = "postgresql+psycopg2://" + url[len("postgres://") :]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+psycopg2://" + url[len("postgresql://") :]
+
+        if url.startswith("postgresql"):
+            parsed = urlparse(url)
+            host = (parsed.hostname or "").lower()
+            is_supabase = host.endswith(".supabase.co") or host.endswith(".supabase.com")
+            if is_supabase and "sslmode=" not in parsed.query.lower():
+                sep = "&" if "?" in url else "?"
+                url = f"{url}{sep}sslmode=require"
+        self.DATABASE_URL = url
+
+        if self.ENVIRONMENT.strip().lower() in ("production", "prod"):
+            self.AUTO_SEED_DEMO = False
+        return self
+
+    @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT.strip().lower() in ("production", "prod")
+
     @property
     def cors_origin_list(self) -> List[str]:
-        origins = [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
-        if self.FRONTEND_URL and self.FRONTEND_URL not in origins:
-            origins.append(self.FRONTEND_URL)
+        origins: list[str] = []
+        for raw in self.CORS_ORIGINS.split(","):
+            clean = raw.strip().rstrip("/")
+            if clean and clean not in origins:
+                origins.append(clean)
+        frontend = (self.FRONTEND_URL or "").strip().rstrip("/")
+        if frontend and frontend not in origins:
+            origins.append(frontend)
         return origins
 
     @property
@@ -89,6 +132,14 @@ class Settings(BaseSettings):
     @property
     def bhashini_configured(self) -> bool:
         return bool(self.BHASHINI_USER_ID and self.BHASHINI_API_KEY)
+
+    @property
+    def supabase_configured(self) -> bool:
+        return bool(self.SUPABASE_URL and self.SUPABASE_SERVICE_ROLE_KEY)
+
+    @property
+    def gemini_configured(self) -> bool:
+        return bool(self.GEMINI_API_KEY)
 
 
 @lru_cache

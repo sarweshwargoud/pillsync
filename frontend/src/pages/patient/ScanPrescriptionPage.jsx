@@ -47,8 +47,19 @@ function toPrefill(m) {
   };
 }
 
-export function ScanPrescriptionPage() {
+export function ScanPrescriptionPage({
+  patientId,
+  patientName,
+  canUpload = true,
+  canScan = true,
+  canAddMed = true,
+  embedded = false,
+  onMedicationSaved,
+} = {}) {
   const me = useMe();
+  const targetPatientId = patientId || me?.id;
+  const targetPatientName = patientName || (patientId ? "Patient" : me?.profile?.full_name || "Patient");
+  const isCaregiverContext = Boolean(patientId && me?.id && patientId !== me.id);
   const { t } = usePreferences();
   const fileRef = useRef(null);
   const camRef = useRef(null);
@@ -62,13 +73,14 @@ export function ScanPrescriptionPage() {
   const [manual, setManual] = useState(false);
 
   const refresh = useCallback(async () => {
+    if (!targetPatientId) return;
     try {
-      const data = await prescriptionService.list(me?.id);
+      const data = await prescriptionService.list(targetPatientId);
       setPrescriptions(data);
     } catch {
       // ignore initial list error
     }
-  }, [me?.id]);
+  }, [targetPatientId]);
 
   useEffect(() => {
     void refresh();
@@ -111,9 +123,14 @@ export function ScanPrescriptionPage() {
     setActive(null);
     setStage("uploading");
     try {
-      const rx = await prescriptionService.upload(file, "pending");
+      const rx = await prescriptionService.upload(file, "pending", targetPatientId);
       await refresh();
-      await runScan(rx);
+      if (canScan) {
+        await runScan(rx);
+      } else {
+        setStage("idle");
+        toast.success(`Prescription uploaded for ${targetPatientName}`);
+      }
     } catch (e) {
       setError(extractErrorMessage(e, "Upload failed."));
       setStage("failed");
@@ -153,17 +170,37 @@ export function ScanPrescriptionPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t("page.scanTitle")}
-        description={t("page.scanDesc")}
-        actions={
-          <Button variant="outline" onClick={() => setManual(true)}>
-            <Keyboard className="size-4" /> Enter manually
-          </Button>
-        }
-      />
+      {!embedded && (
+        <PageHeader
+          title={t("page.scanTitle")}
+          description={t("page.scanDesc")}
+          actions={
+            canAddMed ? (
+              <Button variant="outline" onClick={() => setManual(true)}>
+                <Keyboard className="size-4" /> Enter manually
+              </Button>
+            ) : null
+          }
+        />
+      )}
 
-      <div
+      {isCaregiverContext && (
+        <Alert>
+          <ScanLine className="size-4" />
+          <AlertTitle>Uploading &amp; verifying for {targetPatientName}</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>Any prescription uploaded or medicine verified here belongs strictly to {targetPatientName}&apos;s account.</span>
+            {canAddMed && (
+              <Button size="sm" variant="outline" onClick={() => setManual(true)}>
+                <Keyboard className="mr-1.5 size-4" /> Enter manually
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {canUpload && (
+        <div
         onDragOver={(e) => {
           e.preventDefault();
           setDrag(true);
@@ -245,6 +282,7 @@ export function ScanPrescriptionPage() {
           </ol>
         </div>
       </div>
+      )}
 
       {stage === "failed" && error && (
         <Alert variant="destructive">
@@ -324,7 +362,7 @@ export function ScanPrescriptionPage() {
         </SectionCard>
       )}
 
-      <SectionCard title="Uploaded prescriptions" description="Your files are stored privately.">
+      <SectionCard title="Uploaded prescriptions" description={isCaregiverContext ? `Stored under ${targetPatientName}'s private prescription vault.` : "Your files are stored privately."}>
         {prescriptions.length === 0 ? (
           <p className="text-sm text-muted-foreground">No prescriptions uploaded yet.</p>
         ) : (
@@ -354,14 +392,24 @@ export function ScanPrescriptionPage() {
       <MedicationFormDialog
         open={form.open}
         onOpenChange={(o) => setForm((f) => ({ ...f, open: o }))}
-        patientId={me?.id}
+        patientId={targetPatientId}
+        patientName={isCaregiverContext ? targetPatientName : undefined}
         prefill={currentPrefill?.prefill}
         highlight={currentPrefill?.highlight}
         prescriptionId={active?.rx.id}
         title="Confirm medicine details"
-        onSaved={() => form.index !== null && setAdded((s) => new Set(s).add(form.index))}
+        onSaved={() => {
+          if (form.index !== null) setAdded((s) => new Set(s).add(form.index));
+          onMedicationSaved?.();
+        }}
       />
-      <MedicationFormDialog open={manual} onOpenChange={setManual} patientId={me?.id} />
+      <MedicationFormDialog
+        open={manual}
+        onOpenChange={setManual}
+        patientId={targetPatientId}
+        patientName={isCaregiverContext ? targetPatientName : undefined}
+        onSaved={() => onMedicationSaved?.()}
+      />
     </div>
   );
 }

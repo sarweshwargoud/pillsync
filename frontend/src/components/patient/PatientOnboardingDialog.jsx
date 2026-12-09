@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Accessibility, Check, Sparkles, Volume2 } from "lucide-react";
+import { Accessibility, Check, HeartHandshake, Sparkles, Volume2 } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label";
 import { LanguageSelector } from "@/components/patient/LanguageSelector";
 import { useAuth } from "@/context/AuthContext";
 import { usePreferences } from "@/context/PreferencesContext";
+import { MANAGEMENT_MODE_OPTIONS } from "@/utils/permissions";
+import { cn } from "@/utils/cn";
 
 export function PatientOnboardingDialog({ openOverride, onOpenChange }) {
   const { user } = useAuth();
@@ -18,6 +20,7 @@ export function PatientOnboardingDialog({ openOverride, onOpenChange }) {
   const [fontSize, setFontSize] = useState(prefs.font_size || "normal");
   const [contrast, setContrast] = useState(prefs.contrast_preference || "standard");
   const [voiceEnabled, setVoiceEnabled] = useState(prefs.voice_enabled !== false);
+  const [managementPref, setManagementPref] = useState(prefs.management_preference || "independent");
   const [saving, setSaving] = useState(false);
 
   const isControlled = openOverride !== undefined;
@@ -29,6 +32,7 @@ export function PatientOnboardingDialog({ openOverride, onOpenChange }) {
     setFontSize(prefs.font_size || "normal");
     setContrast(prefs.contrast_preference || "standard");
     setVoiceEnabled(prefs.voice_enabled !== false);
+    setManagementPref(prefs.management_preference || "independent");
   }, [prefs]);
 
   useEffect(() => {
@@ -52,6 +56,7 @@ export function PatientOnboardingDialog({ openOverride, onOpenChange }) {
         font_size: fontSize,
         contrast_preference: contrast,
         voice_enabled: voiceEnabled,
+        management_preference: managementPref,
         onboarding_completed: true,
       });
       toast.success("Language & comfort preferences saved");
@@ -137,6 +142,30 @@ export function PatientOnboardingDialog({ openOverride, onOpenChange }) {
                   </Button>
                 ))}
               </div>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label className="flex items-center gap-1.5 font-semibold">
+              <HeartHandshake className="size-4 text-primary" /> How would you prefer to manage your medicines?
+            </Label>
+            <div className="space-y-1.5">
+              {MANAGEMENT_MODE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setManagementPref(opt.value)}
+                  className={cn(
+                    "w-full rounded-xl border px-3 py-2 text-left transition-colors",
+                    managementPref === opt.value
+                      ? "border-primary bg-primary-soft/50 ring-1 ring-primary/30"
+                      : "bg-card hover:border-primary/40",
+                  )}
+                >
+                  <p className="text-sm font-medium">{opt.label}</p>
+                  <p className="text-[11px] text-muted-foreground">{opt.hint}</p>
+                </button>
+              ))}
             </div>
           </div>
 

@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import require_roles
+from app.core.permissions import effective_permissions, normalize_permissions
+from app.core.security import get_current_user, require_roles
 from app.models.audit import AuditLog
 from app.models.enhancements import CaregiverPermission, PatientConsent
 from app.models.medication import DoseLog, Medication, MedicationSchedule
@@ -18,6 +20,9 @@ from app.schemas.enhancements import (
 )
 from app.schemas.medication import DoseLogSchema, MedicationSchema, ScheduleSchema
 from app.services.analytics_service import summarize_adherence
+from app.services.invitation_service import sync_caregiver_permission_rows
+from app.services.medicine_service import assert_patient_permission
+from app.services.notification_service import dispatch_notification
 from app.services.preference_service import get_or_create_patient_preferences
 from app.services.refill_service import sync_inventory_and_prediction
 from app.utils.time_utils import ymd_in_tz
@@ -135,64 +140,139 @@ def update_patient_preferences(
 
 @router.get("/caregivers", response_model=list[CaregiverAssignmentSchema])
 def list_my_caregivers(
-    current_user: Profile = Depends(require_roles("patient")),
+    include_removed: bool = Query(default=False),
+    patient_id: str | None = Query(default=None),
+    current_user: Profile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    rows = (
-        db.query(CaregiverAssignment)
-        .filter(CaregiverAssignment.patient_id == current_user.id, CaregiverAssignment.status == "active")
-        .order_by(CaregiverAssignment.assigned_at.desc())
+    target_patient = patient_id or current_user.id
+    if target_patient != current_user.id:
+        assert_patient_permission(db, current_user, target_patient, "manage_caregivers")
+
+    q = db.query(CaregiverAssignment).filter(CaregiverAssignment.patient_id == target_patient)
+    if not include_removed:
+        q = q.filter(CaregiverAssignment.status == "active")
+    rows = q.order_by(CaregiverAssignment.assigned_at.desc()).all()
+
+    activity_rows = (
+        db.query(AuditLog.actor_id, func.max(AuditLog.created_at))
+        .filter(AuditLog.patient_id == target_patient)
+        .group_by(AuditLog.actor_id)
         .all()
     )
-    return [CaregiverAssignmentSchema.model_validate(r) for r in rows]
+    last_by_actor = {actor_id: ts for actor_id, ts in activity_rows if actor_id}
+    result = []
+    for r in rows:
+        item = CaregiverAssignmentSchema.model_validate(r)
+        item.last_activity = last_by_actor.get(r.caregiver_id)
+        result.append(item)
+    return result
 
 
-@router.put("/caregivers/{assignment_id}", response_model=CaregiverAssignmentSchema)
-def update_my_caregiver_assignment(
-    assignment_id: str,
+def _apply_caregiver_assignment_update(
+    db: Session,
+    *,
+    row: CaregiverAssignment,
     payload: CaregiverAssignmentUpdate,
-    current_user: Profile = Depends(require_roles("patient")),
-    db: Session = Depends(get_db),
-):
-    row = db.get(CaregiverAssignment, assignment_id)
-    if not row or row.patient_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Caregiver assignment not found")
+    actor: Profile,
+) -> CaregiverAssignment:
+    now = datetime.now(timezone.utc)
+    prev_perms = effective_permissions(row)
+    prev_state = {
+        "status": row.status,
+        "can_manage_stock": row.can_manage_stock,
+        "permissions": prev_perms,
+        "relationship": row.relationship_label,
+    }
 
-    if payload.can_manage_stock is not None and payload.can_manage_stock != row.can_manage_stock:
-        row.can_manage_stock = payload.can_manage_stock
+    if payload.relationship is not None:
+        row.relationship_label = payload.relationship.strip() or None
+
+    if payload.permissions is not None or payload.can_manage_stock is not None:
+        base_perms = payload.permissions if payload.permissions is not None else prev_perms
+        resolved_perms = normalize_permissions(base_perms, can_manage_stock=payload.can_manage_stock)
+        row.permissions = resolved_perms
+        row.can_manage_stock = "manage_refills" in resolved_perms
+        sync_caregiver_permission_rows(
+            db,
+            caregiver_id=row.caregiver_id,
+            patient_id=row.patient_id,
+            permissions=resolved_perms if row.status == "active" else [],
+        )
         db.add(
             AuditLog(
-                actor_id=current_user.id,
-                action="stock_permission_changed",
+                actor_id=actor.id,
+                patient_id=row.patient_id,
+                action="caregiver_permissions_updated",
                 target_type="assignment",
                 target_id=row.id,
+                source="patient" if actor.id == row.patient_id else "caregiver",
+                previous_values=prev_state,
+                updated_values={"permissions": resolved_perms, "can_manage_stock": row.can_manage_stock},
                 details={
                     "caregiver": row.caregiver.full_name if row.caregiver else "",
-                    "patient": current_user.full_name,
-                    "can_manage_stock": row.can_manage_stock,
+                    "patient": row.patient.full_name if row.patient else "",
                 },
             )
         )
 
     if payload.status == "removed" and row.status == "active":
         row.status = "removed"
-        row.removed_at = datetime.now(timezone.utc)
+        row.removed_at = now
+        row.revoked_at = now
+        sync_caregiver_permission_rows(db, caregiver_id=row.caregiver_id, patient_id=row.patient_id, permissions=[])
         db.add(
             AuditLog(
-                actor_id=current_user.id,
+                actor_id=actor.id,
+                patient_id=row.patient_id,
                 action="caregiver_unassigned",
                 target_type="assignment",
                 target_id=row.id,
+                source="patient" if actor.id == row.patient_id else "caregiver",
+                previous_values=prev_state,
+                updated_values={"status": "removed"},
                 details={
                     "caregiver": row.caregiver.full_name if row.caregiver else "",
-                    "patient": current_user.full_name,
+                    "patient": row.patient.full_name if row.patient else "",
                 },
             )
+        )
+        dispatch_notification(
+            db,
+            user_id=row.caregiver_id,
+            title="Caregiver access revoked",
+            message=f"{row.patient.full_name if row.patient else 'A patient'} removed your caregiver access.",
+            notification_type="caregiver",
+            related_patient_id=row.patient_id,
         )
 
     db.commit()
     db.refresh(row)
-    return CaregiverAssignmentSchema.model_validate(row)
+    return row
+
+
+@router.put("/caregivers/{assignment_id}", response_model=CaregiverAssignmentSchema)
+@router.patch("/caregivers/{assignment_id}/permissions", response_model=CaregiverAssignmentSchema)
+def update_my_caregiver_assignment(
+    assignment_id: str,
+    payload: CaregiverAssignmentUpdate,
+    current_user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = db.get(CaregiverAssignment, assignment_id)
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Caregiver assignment not found")
+
+    if row.patient_id != current_user.id:
+        assert_patient_permission(db, current_user, row.patient_id, "manage_caregivers")
+        if row.caregiver_id == current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Caregivers cannot modify their own permissions or assignment.",
+            )
+
+    updated = _apply_caregiver_assignment_update(db, row=row, payload=payload, actor=current_user)
+    return CaregiverAssignmentSchema.model_validate(updated)
 
 
 @router.get("/consents", response_model=list[PatientConsentSchema])

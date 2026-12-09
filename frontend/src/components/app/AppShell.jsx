@@ -8,6 +8,7 @@ import {
   BellRing,
   Bot,
   CalendarDays,
+  CalendarPlus,
   ClipboardList,
   FileBarChart,
   FileScan,
@@ -65,6 +66,7 @@ import { VoiceFloatingButton } from "@/components/patient/VoiceFloatingButton";
 import { LanguageSelector } from "@/components/patient/LanguageSelector";
 import { authService } from "@/services/authService";
 import { ROLE_META } from "@/utils/constants";
+import { buildGoogleCalendarUrl } from "@/utils/calendar";
 import { browserTz, timeAgo } from "@/utils/time";
 import { cn } from "@/utils/cn";
 
@@ -350,10 +352,21 @@ function NotificationBell({ role }) {
             <li key={n.id} className={cn("border-b px-4 py-3 last:border-0", !n.is_read && "bg-primary-soft/40")}>
               <div className="flex items-start gap-2">
                 {!n.is_read && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-label="Unread" />}
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-foreground">{n.title}</p>
                   <p className="line-clamp-2 text-xs text-muted-foreground">{n.message}</p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">{timeAgo(n.created_at)}</p>
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-muted-foreground">{timeAgo(n.created_at)}</span>
+                    <a
+                      href={buildGoogleCalendarUrl(n)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                      aria-label={`Add ${n.title} to Google Calendar`}
+                    >
+                      <CalendarPlus className="size-3" /> {t("app.addToCalendar", "Add to Calendar")}
+                    </a>
+                  </div>
                 </div>
               </div>
             </li>

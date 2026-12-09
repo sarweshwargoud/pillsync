@@ -4,6 +4,7 @@ import {
   AlertOctagon,
   Bell,
   BellOff,
+  CalendarPlus,
   CheckCheck,
   FileWarning,
   HeartHandshake,
@@ -20,6 +21,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { EmptyState } from "@/components/app/EmptyState";
 import { Pager, paginate } from "@/components/app/Pager";
 import { useNotifications } from "@/context/NotificationContext";
+import { usePreferences } from "@/context/PreferencesContext";
+import { buildGoogleCalendarUrl } from "@/utils/calendar";
 import { NOTIFICATION_TYPE_LABEL } from "@/utils/constants";
 import { formatDateTime, timeAgo } from "@/utils/time";
 import { cn } from "@/utils/cn";
@@ -131,8 +134,10 @@ export function NotificationsInbox({ types }) {
 }
 
 function Row({ n, onToggle, onDelete }) {
+  const { t } = usePreferences();
   const meta = ICON[n.notification_type] ?? { icon: Bell, tone: "bg-muted text-muted-foreground" };
   const Icon = meta.icon;
+  const calendarUrl = buildGoogleCalendarUrl(n);
   return (
     <li className={cn("grid grid-cols-[auto_minmax(0,1fr)] gap-3 p-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]", !n.is_read && "bg-primary-soft/30")}>
       <span className={cn("grid size-10 place-items-center rounded-xl", meta.tone)}>
@@ -151,7 +156,12 @@ function Row({ n, onToggle, onDelete }) {
           {timeAgo(n.created_at)}
         </p>
       </div>
-      <div className="col-span-2 flex gap-1 sm:col-span-1 sm:justify-end">
+      <div className="col-span-2 flex flex-wrap items-center gap-1 sm:col-span-1 sm:justify-end">
+        <Button asChild variant="outline" size="sm">
+          <a href={calendarUrl} target="_blank" rel="noopener noreferrer" aria-label={`Add ${n.title} to Google Calendar`}>
+            <CalendarPlus className="size-4" /> {t("app.addToCalendar", "Add to Calendar")}
+          </a>
+        </Button>
         <Button variant="ghost" size="sm" onClick={onToggle}>
           {n.is_read ? "Mark unread" : "Mark read"}
         </Button>

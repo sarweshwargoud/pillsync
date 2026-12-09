@@ -13,12 +13,18 @@ export const patientService = {
     const { data } = await api.put("/patients/profile", payload);
     return data;
   },
-  async getCaregivers() {
-    const { data } = await api.get("/patients/caregivers");
+  async getCaregivers(includeRemoved = false) {
+    const { data } = await api.get("/patients/caregivers", {
+      params: includeRemoved ? { include_removed: true } : {},
+    });
     return data;
   },
   async updateCaregiver(assignmentId, payload) {
     const { data } = await api.put(`/patients/caregivers/${assignmentId}`, payload);
+    return data;
+  },
+  async updateCaregiverPermissions(assignmentId, payload) {
+    const { data } = await api.patch(`/patients/caregivers/${assignmentId}/permissions`, payload);
     return data;
   },
   async askAssistant(messages) {

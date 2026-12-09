@@ -81,6 +81,7 @@ export function MedicationFormDialog({
   open,
   onOpenChange,
   patientId,
+  patientName,
   medication,
   schedules = [],
   prefill,
@@ -91,11 +92,13 @@ export function MedicationFormDialog({
 }) {
   const tz = browserTz();
   const today = ymdInTz(new Date(), tz);
+  const isCaregiverContext = Boolean(patientId && patientName);
   const [f, setF] = useState(() => toState(medication, schedules, prefill, today));
   const [errors, setErrors] = useState({});
   const [imageFile, setImageFile] = useState(null);
   const [rxFile, setRxFile] = useState(null);
   const [rxList, setRxList] = useState([]);
+  const [confirmPatient, setConfirmPatient] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -106,10 +109,11 @@ export function MedicationFormDialog({
       setErrors({});
       setImageFile(null);
       setRxFile(null);
+      setConfirmPatient(false);
       void prescriptionService.list(patientId).then(setRxList).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, medication?.id]);
+  }, [open, medication?.id, patientId]);
 
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
   const isEdit = !!medication;
@@ -146,6 +150,7 @@ export function MedicationFormDialog({
     if (imageFile && !imageFile.type.startsWith("image/")) errs.image = "Choose an image file";
     if (imageFile && imageFile.size > 10 * 1024 * 1024) errs.image = "Image must be under 10 MB";
     if (rxFile && rxFile.size > 10 * 1024 * 1024) errs.rx = "File must be under 10 MB";
+    if (isCaregiverContext && !confirmPatient) errs.confirmPatient = `Confirm this medicine is for ${patientName}`;
     setErrors(errs);
     if (Object.keys(errs).length || !parsed.success) return;
     const v = parsed.data;
@@ -154,15 +159,15 @@ export function MedicationFormDialog({
     try {
       let prescription_id = f.prescription_id || null;
       if (rxFile) {
-        const uploadedRx = await prescriptionService.upload(rxFile, "verified");
+        const uploadedRx = await prescriptionService.upload(rxFile, "verified", patientId);
         prescription_id = uploadedRx.id;
       }
 
       const payload = {
+        ...(patientId && !isEdit ? { patient_id: patientId } : {}),
         name: v.name,
         category: f.category,
-        dosage: v.dosage,
-        dose_quantity: v.dose_quantity,
+        ...(isEdit && isCaregiverContext ? {} : { dosage: v.dosage, dose_quantity: v.dose_quantity }),
         unit: f.unit,
         frequency: f.frequency,
         start_date: v.start_date,
@@ -188,7 +193,13 @@ export function MedicationFormDialog({
         await medicationService.uploadImage(savedMed.id, imageFile);
       }
 
-      toast.success(isEdit ? `${v.name} updated` : `${v.name} added to your medicines`);
+      toast.success(
+        isEdit
+          ? `${v.name} updated`
+          : isCaregiverContext
+            ? `${v.name} added to ${patientName}'s medicines`
+            : `${v.name} added to your medicines`,
+      );
       onOpenChange(false);
       await onSaved?.(savedMed.id);
     } catch (e) {
@@ -211,6 +222,16 @@ export function MedicationFormDialog({
         </DialogHeader>
 
         <div className="grid gap-5">
+          {isCaregiverContext && (
+            <div className="rounded-xl border border-primary/40 bg-primary-soft/50 px-4 py-3 text-sm">
+              <p className="font-semibold text-foreground">
+                Saving medication for patient: <span className="text-primary">{patientName}</span>
+              </p>
+              <p className="text-xs text-muted-foreground">
+                This medicine belongs to {patientName}&apos;s account and schedule, not your caregiver profile.
+              </p>
+            </div>
+          )}
           <FieldGroup title="Medicine">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Medicine name" error={errors.name} highlight={hl("name")} className="sm:col-span-2">
@@ -230,16 +251,26 @@ export function MedicationFormDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Strength / dosage" error={errors.dosage} highlight={hl("dosage")}>
-                <Input value={f.dosage} onChange={(e) => set("dosage", e.target.value)} placeholder="e.g. 5 mg" />
+              <Field
+                label="Strength / dosage"
+                error={errors.dosage}
+                highlight={hl("dosage")}
+                hint={isEdit && isCaregiverContext ? "Prescribed dosage is patient-only" : undefined}
+              >
+                <Input value={f.dosage} disabled={isEdit && isCaregiverContext} onChange={(e) => set("dosage", e.target.value)} placeholder="e.g. 5 mg" />
               </Field>
             </div>
           </FieldGroup>
 
           <FieldGroup title="Dose & stock">
             <div className="grid gap-4 sm:grid-cols-3">
-              <Field label="Units per dose" error={errors.dose_quantity} highlight={hl("dose_quantity")}>
-                <Input type="number" min={0.25} step={0.25} value={f.dose_quantity} onChange={(e) => set("dose_quantity", e.target.value)} />
+              <Field
+                label="Units per dose"
+                error={errors.dose_quantity}
+                highlight={hl("dose_quantity")}
+                hint={isEdit && isCaregiverContext ? "Prescribed dose quantity is patient-only" : undefined}
+              >
+                <Input type="number" min={0.25} step={0.25} value={f.dose_quantity} disabled={isEdit && isCaregiverContext} onChange={(e) => set("dose_quantity", e.target.value)} />
               </Field>
               <Field label="Unit">
                 <Select value={f.unit} onValueChange={(v) => set("unit", v)}>
@@ -398,6 +429,22 @@ export function MedicationFormDialog({
               </Field>
             </div>
           </FieldGroup>
+          {isCaregiverContext && (
+            <div className={cn("rounded-xl border p-3.5", errors.confirmPatient ? "border-destructive bg-destructive/5" : "bg-muted/40")}>
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={confirmPatient}
+                  onChange={(e) => setConfirmPatient(e.target.checked)}
+                  className="mt-0.5 size-4 rounded border-border accent-primary"
+                />
+                <span>
+                  I confirm that I am saving this verified medicine record for <strong className="text-foreground">{patientName}</strong>.
+                </span>
+              </label>
+              {errors.confirmPatient && <p className="mt-1 text-xs text-destructive">{errors.confirmPatient}</p>}
+            </div>
+          )}
         </div>
 
         <DialogFooter className="mt-2">

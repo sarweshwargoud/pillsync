@@ -11,6 +11,7 @@ from app.models.user import CaregiverAssignment, Profile
 from app.schemas.enhancements import VoiceActionCandidate, VoiceInteractResponse
 from app.services.ai_service import build_patient_context
 from app.services.analytics_service import summarize_adherence
+from app.services.gemini_service import generate_text as gemini_generate_text
 from app.services.language_service import LANGUAGE_BY_CODE, synthesize_speech_bhashini, translate_text_bhashini
 from app.services.medicine_service import record_dose_action
 from app.services.notification_service import dispatch_notification
@@ -605,25 +606,29 @@ def process_voice_interaction(
             )
 
     else:
-        # General query: use OpenAI grounded strictly on patient DB records if configured, else deterministic helpful summary
-        if settings.OPENAI_API_KEY:
+        # General query: use Gemini (or OpenAI) grounded strictly on patient DB records, else deterministic summary
+        ctx = build_patient_context(db, patient.id)
+        lang_name = LANGUAGE_BY_CODE.get(lang, {"name": "English"})["name"]
+        system_prompt = (
+            f"You are PillSync Companion. Answer concisely in {lang_name} using ONLY the verified patient records below. "
+            "Keep medicine names and dosages accurate. Never prescribe, diagnose, or advise doubling doses.\n\n"
+            f"PATIENT RECORDS:\n{ctx}"
+        )
+
+        if settings.gemini_configured:
+            gem_reply, _err = gemini_generate_text(transcript, system_instruction=system_prompt, max_output_tokens=500)
+            if gem_reply:
+                reply = gem_reply
+
+        if not reply and settings.OPENAI_API_KEY:
             try:
                 from openai import OpenAI
 
-                ctx = build_patient_context(db, patient.id)
-                lang_name = LANGUAGE_BY_CODE.get(lang, {"name": "English"})["name"]
                 client = OpenAI(api_key=settings.OPENAI_API_KEY)
                 resp = client.chat.completions.create(
                     model=settings.OPENAI_MODEL,
                     messages=[
-                        {
-                            "role": "system",
-                            "content": (
-                                f"You are PillSync Companion. Answer concisely in {lang_name} using ONLY the verified patient records below. "
-                                "Keep medicine names and dosages accurate. Never prescribe, diagnose, or advise doubling doses.\n\n"
-                                f"PATIENT RECORDS:\n{ctx}"
-                            ),
-                        },
+                        {"role": "system", "content": system_prompt},
                         {"role": "user", "content": transcript},
                     ],
                     temperature=0.2,

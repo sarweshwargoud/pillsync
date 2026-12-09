@@ -13,7 +13,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AuthLayout } from "@/layouts/AuthLayout";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { useAuth } from "@/context/AuthContext";
+import { patientService } from "@/services/patientService";
 import { extractErrorMessage } from "@/services/api";
+import { MANAGEMENT_MODE_OPTIONS } from "@/utils/permissions";
 import { ROLE_META } from "@/utils/constants";
 import { browserTz } from "@/utils/time";
 import { cn } from "@/utils/cn";
@@ -36,6 +38,7 @@ export function SignupPage() {
   const [searchParams] = useSearchParams();
   const initialRole = searchParams.get("role") === "caregiver" ? "caregiver" : "patient";
   const [role, setRole] = useState(initialRole);
+  const [managementPref, setManagementPref] = useState("independent");
   const [error, setError] = useState(null);
   const { signUp } = useAuth();
   const navigate = useNavigate();
@@ -56,6 +59,9 @@ export function SignupPage() {
         role,
         timezone: browserTz(),
       });
+      if (role === "patient" && managementPref) {
+        await patientService.updatePreferences({ management_preference: managementPref }).catch(() => {});
+      }
       toast.success(`Welcome to PillSync! Signed up as ${role}.`);
       navigate(ROLE_META[role].dashboard, { replace: true });
     } catch (err) {
@@ -121,6 +127,28 @@ export function SignupPage() {
             {errors.confirm && <p className="text-xs text-destructive">{errors.confirm.message}</p>}
           </div>
         </div>
+        {role === "patient" && (
+          <div className="space-y-1.5">
+            <Label>How would you prefer to manage your medicines? (optional)</Label>
+            <div className="grid gap-1.5">
+              {MANAGEMENT_MODE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setManagementPref(opt.value)}
+                  className={cn(
+                    "rounded-lg border px-3 py-2 text-left text-xs transition-colors",
+                    managementPref === opt.value
+                      ? "border-primary bg-primary-soft/50 font-medium text-foreground"
+                      : "bg-background text-muted-foreground hover:border-primary/40",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="flex items-start gap-2">
           <Checkbox id="terms" checked={form.watch("terms")} onCheckedChange={(v) => form.setValue("terms", v === true, { shouldValidate: true })} />
           <Label htmlFor="terms" className="text-sm font-normal leading-snug text-muted-foreground">

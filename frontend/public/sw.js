@@ -1,4 +1,4 @@
-const CACHE_NAME = "pillsync-static-v1";
+const CACHE_NAME = "pillsync-static-v2";
 const STATIC_URLS = ["/", "/index.html", "/favicon.svg", "/robots.txt"];
 
 self.addEventListener("install", (event) => {
@@ -23,8 +23,13 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Never cache authenticated API calls in the Service Worker HTTP cache; IndexedDB handles offline patient schedule cache securely
-  if (request.method !== "GET" || url.pathname.startsWith("/api")) {
+  if (
+    request.method !== "GET" ||
+    url.pathname.startsWith("/api") ||
+    url.pathname.startsWith("/src/") ||
+    url.pathname.startsWith("/@") ||
+    url.pathname.startsWith("/node_modules/")
+  ) {
     return;
   }
 

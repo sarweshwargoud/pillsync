@@ -24,6 +24,8 @@ class Prescription(Base):
 
     id: Mapped[str] = mapped_column(UUIDString, primary_key=True, default=generate_uuid)
     patient_id: Mapped[str] = mapped_column(UUIDString, ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    uploaded_by: Mapped[Optional[str]] = mapped_column(UUIDString, ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True)
+    verified_by: Mapped[Optional[str]] = mapped_column(UUIDString, ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True)
     file_path: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     file_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     mime_type: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
@@ -67,6 +69,8 @@ class Medication(Base):
     low_stock_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
     refill_lead_days: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_by: Mapped[Optional[str]] = mapped_column(UUIDString, ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True)
+    verified_by: Mapped[Optional[str]] = mapped_column(UUIDString, ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
 
@@ -114,6 +118,7 @@ class MedicationSchedule(Base):
     days_of_week: Mapped[list[int]] = mapped_column(JSONType, nullable=False, default=lambda: [0, 1, 2, 3, 4, 5, 6])
     timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_by: Mapped[Optional[str]] = mapped_column(UUIDString, ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
 
@@ -146,7 +151,7 @@ class DoseLog(Base):
     __table_args__ = (
         UniqueConstraint("medication_id", "scheduled_for", name="uq_dose_logs_med_scheduled"),
         CheckConstraint("status IN ('taken', 'missed', 'snoozed', 'unconfirmed')", name="ck_dose_logs_status"),
-        CheckConstraint("source IN ('patient', 'system')", name="ck_dose_logs_source"),
+        CheckConstraint("source IN ('patient', 'caregiver', 'system')", name="ck_dose_logs_source"),
         Index("ix_dose_logs_patient_time", "patient_id", "scheduled_for"),
         Index("ix_dose_logs_schedule", "schedule_id"),
         Index("ix_dose_logs_status_time", "status", "scheduled_for"),

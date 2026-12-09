@@ -67,6 +67,30 @@ def create_reset_token(subject: str) -> str:
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
+def create_patient_invite_token(
+    caregiver_id: str,
+    caregiver_name: str,
+    patient_email: str,
+    relationship: Optional[str] = None,
+    can_manage_stock: bool = False,
+    expires_days: int = 7,
+) -> str:
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(days=expires_days)
+    payload: dict[str, Any] = {
+        "sub": caregiver_id,
+        "type": "patient_invite",
+        "caregiver_id": caregiver_id,
+        "caregiver_name": caregiver_name,
+        "patient_email": patient_email.strip().lower(),
+        "relationship": (relationship or "").strip() or None,
+        "can_manage_stock": bool(can_manage_stock),
+        "iat": int(now.timestamp()),
+        "exp": int(expire.timestamp()),
+    }
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
 def decode_token(token: str, expected_type: Optional[str] = None) -> dict[str, Any]:
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])

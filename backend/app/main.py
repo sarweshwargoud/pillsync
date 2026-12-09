@@ -16,6 +16,7 @@ from app.routers import (
     analytics,
     auth,
     caregivers,
+    invitations,
     medications,
     notifications,
     patients,
@@ -29,19 +30,24 @@ from app.routers import (
 )
 from app.services.demo_service import ensure_demo_accounts
 from app.services.reminder_service import process_medication_reminders
+from app.services.storage_service import ensure_storage_bucket
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("pillsync")
 
 
+def _run_reminder_tick():
+    db = SessionLocal()
+    try:
+        process_medication_reminders(db)
+    finally:
+        db.close()
+
+
 async def _reminder_loop(stop_event: asyncio.Event):
     while not stop_event.is_set():
         try:
-            db = SessionLocal()
-            try:
-                process_medication_reminders(db)
-            finally:
-                db.close()
+            await asyncio.to_thread(_run_reminder_tick)
         except Exception as exc:
             logger.warning("Background reminder tick error: %s", exc)
         try:
@@ -50,12 +56,11 @@ async def _reminder_loop(stop_event: asyncio.Event):
             continue
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
-    Base.metadata.create_all(bind=engine)
-
-    if settings.AUTO_SEED_DEMO:
+def _startup_sync():
+    ensure_storage_bucket()
+    if not settings.is_production or settings.is_sqlite:
+        Base.metadata.create_all(bind=engine)
+    if settings.AUTO_SEED_DEMO and not settings.is_production:
         db = SessionLocal()
         try:
             ensure_demo_accounts(db)
@@ -64,10 +69,17 @@ async def lifespan(_app: FastAPI):
         finally:
             db.close()
 
+
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(_startup_sync)
+
     stop_event = asyncio.Event()
-    scheduler_task = None
-    if settings.ENABLE_SCHEDULER:
+    scheduler_task = getattr(app_instance.state, "scheduler_task", None)
+    if settings.ENABLE_SCHEDULER and (scheduler_task is None or scheduler_task.done()):
         scheduler_task = asyncio.create_task(_reminder_loop(stop_event))
+        app_instance.state.scheduler_task = scheduler_task
 
     try:
         yield
@@ -79,6 +91,7 @@ async def lifespan(_app: FastAPI):
                 await scheduler_task
             except asyncio.CancelledError:
                 pass
+            app_instance.state.scheduler_task = None
 
 
 app = FastAPI(
@@ -104,6 +117,7 @@ app.include_router(auth.router, prefix=api_prefix)
 app.include_router(users.router, prefix=api_prefix)
 app.include_router(patients.router, prefix=api_prefix)
 app.include_router(caregivers.router, prefix=api_prefix)
+app.include_router(invitations.router, prefix=api_prefix)
 app.include_router(medications.router, prefix=api_prefix)
 app.include_router(schedules.router, prefix=api_prefix)
 app.include_router(adherence.doses_router, prefix=api_prefix)
@@ -123,6 +137,9 @@ app.include_router(sync.router, prefix=api_prefix)
 def health_check():
     return {
         "status": "ok",
+        "service": "pillsync-backend",
         "environment": settings.ENVIRONMENT,
         "database": "sqlite" if settings.is_sqlite else "postgresql",
+        "supabase_storage": settings.supabase_configured,
+        "ai_provider": "gemini" if settings.gemini_configured else ("openai" if settings.OPENAI_API_KEY else "deterministic"),
     }

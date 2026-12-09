@@ -11,6 +11,8 @@ os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_tmp_dir, 'test.db')}"
 os.environ["UPLOAD_DIR"] = os.path.join(_tmp_dir, "uploads")
 os.environ["AUTO_SEED_DEMO"] = "false"
 os.environ["ENABLE_SCHEDULER"] = "false"
+os.environ["GEMINI_API_KEY"] = ""
+os.environ["OPENAI_API_KEY"] = ""
 
 from app.core.database import Base, get_db  # noqa: E402
 import app.models  # noqa: E402, F401

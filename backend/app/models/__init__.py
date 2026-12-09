@@ -1,4 +1,4 @@
-from app.models.user import Profile, UserRole, CaregiverAssignment
+from app.models.user import Profile, UserRole, CaregiverAssignment, CaregiverInvitation
 from app.models.medication import (
     Prescription,
     Medication,
@@ -31,6 +31,7 @@ __all__ = [
     "Profile",
     "UserRole",
     "CaregiverAssignment",
+    "CaregiverInvitation",
     "Prescription",
     "Medication",
     "MedicationSchedule",

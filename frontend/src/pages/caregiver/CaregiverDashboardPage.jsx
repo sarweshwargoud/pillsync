@@ -1,23 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Bell, Bot, CalendarClock, ChevronRight, Package, Sparkles, Users } from "lucide-react";
+import { AlertTriangle, Bell, Bot, CalendarClock, CalendarPlus, ChevronRight, Package, Sparkles, UserPlus, Users } from "lucide-react";
 import { PageHeader } from "@/components/app/PageHeader";
 import { StatCard } from "@/components/app/StatCard";
 import { SectionCard } from "@/components/app/SectionCard";
 import { EmptyState } from "@/components/app/EmptyState";
 import { PageSkeleton } from "@/components/app/PageSkeleton";
 import { DoseStatusBadge } from "@/components/app/DoseStatusBadge";
+import { AddPatientDialog } from "@/components/caregiver/AddPatientDialog";
+import { CaregiverInvitationsSection } from "@/components/caregiver/CaregiverInvitationsSection";
 import { PatientCard } from "@/components/caregiver/PatientCard";
 import { Button } from "@/components/ui/button";
 import { useCaregiverOverview } from "@/hooks/useCaregiverOverview";
 import { useNotifications } from "@/context/NotificationContext";
 import { caregiverService } from "@/services/caregiverService";
+import { buildGoogleCalendarUrl } from "@/utils/calendar";
 import { formatClock, timeAgo } from "@/utils/time";
 
 export function CaregiverDashboardPage() {
-  const { patients, loading, error } = useCaregiverOverview(14);
+  const { patients, loading, error, reload } = useCaregiverOverview(14);
   const { notifications: notifRows } = useNotifications();
   const [summary, setSummary] = useState(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [inviteTick, setInviteTick] = useState(0);
 
   useEffect(() => {
     void caregiverService.getSummary().then(setSummary).catch(() => {});
@@ -70,8 +75,11 @@ export function CaregiverDashboardPage() {
         description="Monitor adherence, unconfirmed doses, and refill risk across your assigned patients."
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
+              <UserPlus className="mr-1.5 h-3.5 w-3.5" /> Invite Patient
+            </Button>
             <Link to="/caregiver/assistant">
-              <Button variant="default" size="sm">
+              <Button variant="outline" size="sm">
                 <Bot className="mr-1.5 h-3.5 w-3.5" /> Caregiver Assistant
               </Button>
             </Link>
@@ -108,7 +116,12 @@ export function CaregiverDashboardPage() {
         <EmptyState
           icon={Users}
           title="No assigned patients yet"
-          description="An administrator can assign patients to you, or a patient can invite you as a caregiver."
+          description="Send a patient invitation link by email or phone to connect."
+          action={
+            <Button type="button" onClick={() => setAddOpen(true)}>
+              <UserPlus className="mr-1.5 size-4" /> Invite Patient
+            </Button>
+          }
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
@@ -172,6 +185,18 @@ export function CaregiverDashboardPage() {
                         <span className="shrink-0 text-muted-foreground">{timeAgo(n.created_at)}</span>
                       </div>
                       <p className="mt-0.5 text-muted-foreground">{n.message}</p>
+                      <div className="mt-2">
+                        <Button asChild variant="outline" size="sm" className="h-7 px-2.5 text-[11px]">
+                          <a
+                            href={buildGoogleCalendarUrl(n)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Add ${n.title} to Google Calendar`}
+                          >
+                            <CalendarPlus className="size-3" /> Add to Calendar
+                          </a>
+                        </Button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -180,6 +205,25 @@ export function CaregiverDashboardPage() {
           </div>
         </div>
       )}
+
+      <CaregiverInvitationsSection
+        compact
+        refreshTrigger={inviteTick}
+        onChanged={async () => {
+          await reload();
+          void caregiverService.getSummary().then(setSummary).catch(() => {});
+        }}
+      />
+
+      <AddPatientDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onAssigned={async () => {
+          setInviteTick((n) => n + 1);
+          await reload();
+          void caregiverService.getSummary().then(setSummary).catch(() => {});
+        }}
+      />
     </div>
   );
 }

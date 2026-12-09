@@ -15,6 +15,7 @@ import { LoginChooserPage } from "@/pages/auth/LoginChooserPage";
 import { RoleLoginPage } from "@/pages/auth/RoleLoginPage";
 import { SignupPage } from "@/pages/auth/SignupPage";
 import { ForgotPasswordPage } from "@/pages/auth/ForgotPasswordPage";
+import { PatientInvitePage } from "@/pages/auth/PatientInvitePage";
 import { ResetPasswordPage } from "@/pages/auth/ResetPasswordPage";
 
 import { PatientDashboardPage } from "@/pages/patient/PatientDashboardPage";
@@ -89,6 +90,7 @@ export function AppRoutes() {
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/invite" element={<PatientInvitePage />} />
 
         {/* Authenticated role-based routes */}
         <Route element={<AuthenticatedLayout />}>

@@ -156,3 +156,97 @@ def test_register_and_rbac(client: TestClient):
     audit = client.get("/api/admin/audit-logs", headers=_auth_header(ad_token))
     assert audit.status_code == 200
     assert len(audit.json()) > 0
+
+
+def test_caregiver_assign_and_invite_patient_flow(client: TestClient):
+    cg_login = client.post(
+        "/api/auth/login",
+        json={"email": "caregiver@pillsync.demo", "password": "Caregiver@123", "role": "caregiver"},
+    )
+    assert cg_login.status_code == 200
+    cg_token = cg_login.json()["access_token"]
+
+    # Direct assign-by-email without invitation acceptance must be blocked for patient privacy
+    assign_res = client.post(
+        "/api/caregivers/patients/assign-by-email",
+        headers=_auth_header(cg_token),
+        json={"patient_email": "test.patient@example.com", "relationship": "Family member", "can_manage_stock": True},
+    )
+    assert assign_res.status_code == 403, assign_res.text
+
+    # Invite an already-registered patient by email (must stay pending until patient accepts)
+    invite_existing = client.post(
+        "/api/caregivers/patients/invite",
+        headers=_auth_header(cg_token),
+        json={"patient_email": "test.patient@example.com", "relationship": "Family member", "can_manage_stock": True},
+    )
+    assert invite_existing.status_code == 200, invite_existing.text
+    assert invite_existing.json()["existing_account"] is True
+    assert invite_existing.json()["invitation"]["invitation_status"] == "pending"
+    existing_tok = invite_existing.json()["invite_token"]
+
+    # Before acceptance, caregiver cannot access test.patient@example.com
+    before_pts = client.get("/api/caregivers/patients", headers=_auth_header(cg_token))
+    assert "test.patient@example.com" not in {a["patient"]["email"] for a in before_pts.json()["assignments"]}
+
+    # Patient logs in and explicitly accepts invitation
+    tp_login = client.post(
+        "/api/auth/login",
+        json={"email": "test.patient@example.com", "password": "Password123", "role": "patient"},
+    )
+    assert tp_login.status_code == 200
+    tp_acc = client.post(
+        "/api/caregivers/accept-invite",
+        headers=_auth_header(tp_login.json()["access_token"]),
+        json={"token": existing_tok},
+    )
+    assert tp_acc.status_code == 200, tp_acc.text
+
+    # Send invite link to a new patient email
+    invite_res = client.post(
+        "/api/caregivers/patients/invite",
+        headers=_auth_header(cg_token),
+        json={"patient_email": "invited.elder@example.com", "relationship": "Parent", "can_manage_stock": True},
+    )
+    assert invite_res.status_code == 200, invite_res.text
+    invite_token = invite_res.json()["invite_token"]
+    assert "/invite?token=" in invite_res.json()["invite_url"]
+
+    # Public invite preview
+    prev_res = client.get("/api/caregivers/invite-preview", params={"token": invite_token})
+    assert prev_res.status_code == 200
+    assert prev_res.json()["patient_email"] == "invited.elder@example.com"
+    assert prev_res.json()["relationship"] == "Parent"
+    assert prev_res.json()["existing_patient"] is False
+
+    # Patient signs up (still NOT connected until explicit acceptance)
+    reg_res = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Invited Elder",
+            "email": "invited.elder@example.com",
+            "password": "Password123!",
+            "role": "patient",
+            "timezone": "UTC",
+        },
+    )
+    assert reg_res.status_code == 201
+    pt_token = reg_res.json()["access_token"]
+
+    before_accept_pts = client.get("/api/caregivers/patients", headers=_auth_header(cg_token))
+    assert "invited.elder@example.com" not in {a["patient"]["email"] for a in before_accept_pts.json()["assignments"]}
+
+    acc_res = client.post(
+        "/api/caregivers/accept-invite",
+        headers=_auth_header(pt_token),
+        json={"token": invite_token},
+    )
+    assert acc_res.status_code == 200, acc_res.text
+    assert acc_res.json()["ok"] is True
+
+    # Caregiver now sees both invited & accepted patients
+    cg_pts = client.get("/api/caregivers/patients", headers=_auth_header(cg_token))
+    assert cg_pts.status_code == 200
+    emails = {a["patient"]["email"] for a in cg_pts.json()["assignments"]}
+    assert "test.patient@example.com" in emails
+    assert "invited.elder@example.com" in emails

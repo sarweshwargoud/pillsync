@@ -9,7 +9,12 @@ from app.models.medication import DoseLog, Medication
 from app.models.user import Profile
 from app.schemas.medication import DoseActionRequest, DoseLogSchema
 from app.services.analytics_service import build_patient_analytics, summarize_adherence
-from app.services.medicine_service import assert_can_read_patient, record_dose_action
+from app.services.medicine_service import (
+    assert_patient_permission,
+    notify_care_team_event,
+    record_clinical_audit,
+    record_dose_action,
+)
 
 doses_router = APIRouter(prefix="/doses", tags=["Doses"])
 adherence_router = APIRouter(prefix="/adherence", tags=["Adherence"])
@@ -25,11 +30,13 @@ def _resolve_med_and_action(
     existing_log = db.get(DoseLog, dose_id) if dose_id and dose_id not in ("new", "record") else None
 
     if existing_log:
-        if existing_log.patient_id != current_user.id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to modify this dose")
+        assert_patient_permission(db, current_user, existing_log.patient_id, "log_doses")
         med = db.get(Medication, existing_log.medication_id)
         if not med:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Medicine not found")
+        patient = db.get(Profile, med.patient_id)
+        source_val = "patient" if current_user.id == med.patient_id else "caregiver"
+        prev_status = existing_log.status
         log = record_dose_action(
             db,
             med=med,
@@ -37,10 +44,31 @@ def _resolve_med_and_action(
             scheduled_for=existing_log.scheduled_for,
             new_status=target_status,
             snooze_minutes=payload.snooze_minutes if payload else 15,
-            source="patient",
-            tz=current_user.timezone or "UTC",
+            source=source_val,
+            tz=(patient.timezone if patient else None) or "UTC",
             prevent_duplicate=bool(payload and payload.prevent_duplicate),
         )
+        record_clinical_audit(
+            db,
+            actor=current_user,
+            patient_id=med.patient_id,
+            action=f"dose_{target_status}",
+            target_type="dose_log",
+            target_id=log.id,
+            previous_values={"status": prev_status},
+            updated_values={"status": log.status, "medication": med.name},
+        )
+        if current_user.id != med.patient_id:
+            notify_care_team_event(
+                db,
+                patient_id=med.patient_id,
+                actor=current_user,
+                title="Medication dose recorded",
+                patient_message=f"{current_user.full_name} marked a scheduled dose as {target_status}.",
+                caregiver_message=f"{patient.full_name if patient else 'Patient'} dose marked {target_status}.",
+                medication_id=med.id,
+                notification_type="missed_dose" if target_status == "missed" else "reminder",
+            )
         db.commit()
         db.refresh(log)
         return DoseLogSchema.model_validate(log)
@@ -49,9 +77,12 @@ def _resolve_med_and_action(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Dose payload is required")
 
     med = db.get(Medication, payload.medication_id)
-    if not med or med.patient_id != current_user.id:
+    if not med:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Medicine not found")
+    assert_patient_permission(db, current_user, med.patient_id, "log_doses")
 
+    patient = db.get(Profile, med.patient_id)
+    source_val = "patient" if current_user.id == med.patient_id else "caregiver"
     log = record_dose_action(
         db,
         med=med,
@@ -59,10 +90,30 @@ def _resolve_med_and_action(
         scheduled_for=payload.scheduled_for,
         new_status=target_status,
         snooze_minutes=payload.snooze_minutes,
-        source="patient",
-        tz=current_user.timezone or "UTC",
+        source=source_val,
+        tz=(patient.timezone if patient else None) or "UTC",
         prevent_duplicate=payload.prevent_duplicate,
     )
+    record_clinical_audit(
+        db,
+        actor=current_user,
+        patient_id=med.patient_id,
+        action=f"dose_{target_status}",
+        target_type="dose_log",
+        target_id=log.id,
+        updated_values={"status": log.status, "medication": med.name},
+    )
+    if current_user.id != med.patient_id:
+        notify_care_team_event(
+            db,
+            patient_id=med.patient_id,
+            actor=current_user,
+            title="Medication dose recorded",
+            patient_message=f"{current_user.full_name} marked a scheduled dose as {target_status}.",
+            caregiver_message=f"{patient.full_name if patient else 'Patient'} dose marked {target_status}.",
+            medication_id=med.id,
+            notification_type="missed_dose" if target_status == "missed" else "reminder",
+        )
     db.commit()
     db.refresh(log)
     return DoseLogSchema.model_validate(log)
@@ -72,7 +123,7 @@ def _resolve_med_and_action(
 def mark_dose_taken(
     dose_id: str,
     payload: Optional[DoseActionRequest] = None,
-    current_user: Profile = Depends(require_roles("patient")),
+    current_user: Profile = Depends(require_roles("patient", "caregiver")),
     db: Session = Depends(get_db),
 ):
     return _resolve_med_and_action(db, current_user, dose_id, payload, "taken")
@@ -82,7 +133,7 @@ def mark_dose_taken(
 def mark_dose_missed(
     dose_id: str,
     payload: Optional[DoseActionRequest] = None,
-    current_user: Profile = Depends(require_roles("patient")),
+    current_user: Profile = Depends(require_roles("patient", "caregiver")),
     db: Session = Depends(get_db),
 ):
     return _resolve_med_and_action(db, current_user, dose_id, payload, "missed")
@@ -92,7 +143,7 @@ def mark_dose_missed(
 def snooze_dose(
     dose_id: str,
     payload: Optional[DoseActionRequest] = None,
-    current_user: Profile = Depends(require_roles("patient")),
+    current_user: Profile = Depends(require_roles("patient", "caregiver")),
     db: Session = Depends(get_db),
 ):
     return _resolve_med_and_action(db, current_user, dose_id, payload, "snoozed")
@@ -106,7 +157,7 @@ def get_adherence_history(
     db: Session = Depends(get_db),
 ):
     target_patient = patient_id or current_user.id
-    assert_can_read_patient(db, current_user, target_patient)
+    assert_patient_permission(db, current_user, target_patient, "view_history")
     since = datetime.now(timezone.utc) - timedelta(days=days)
     rows = (
         db.query(DoseLog)
@@ -125,7 +176,7 @@ def get_adherence_analytics(
     db: Session = Depends(get_db),
 ):
     target_patient = patient_id or current_user.id
-    assert_can_read_patient(db, current_user, target_patient)
+    assert_patient_permission(db, current_user, target_patient, "view_analytics")
     patient = db.get(Profile, target_patient)
     tz = patient.timezone if patient and patient.timezone else "UTC"
     since = datetime.now(timezone.utc) - timedelta(days=days)

@@ -30,6 +30,9 @@ class PatientPreference(Base):
     contrast_preference: Mapped[str] = mapped_column(String(20), nullable=False, default="standard")
     voice_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     onboarding_completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    management_preference: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="independent", server_default="independent"
+    )
     quiet_hours_start: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)
     quiet_hours_end: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)
     escalation_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -41,6 +44,10 @@ class PatientPreference(Base):
     __table_args__ = (
         CheckConstraint("font_size IN ('normal', 'large', 'extra_large')", name="ck_patient_pref_font"),
         CheckConstraint("contrast_preference IN ('standard', 'high')", name="ck_patient_pref_contrast"),
+        CheckConstraint(
+            "management_preference IN ('independent', 'caregiver_assisted', 'both')",
+            name="ck_patient_pref_mgmt",
+        ),
     )
 
 

@@ -5,6 +5,7 @@ from app.core.config import settings
 from app.models.medication import DoseLog, Medication, MedicationSchedule
 from app.models.user import Profile
 from app.services.analytics_service import summarize_adherence
+from app.services.gemini_service import generate_text as gemini_generate_text
 from app.services.refill_service import predict_refill, scheduled_doses_per_day
 from app.utils.time_utils import add_days_ymd, diff_days_ymd, dow_js, safe_zoneinfo, ymd_in_tz, zoned_to_utc
 
@@ -133,26 +134,40 @@ def build_patient_context(db: Session, patient_id: str) -> str:
 
 
 def ask_health_assistant(db: Session, patient_id: str, messages: list[dict]) -> dict:
-    if not settings.OPENAI_API_KEY:
-        return {
-            "error": "OpenAI API is not configured. Set OPENAI_API_KEY in your backend .env file to enable the Health Assistant."
-        }
+    context = build_patient_context(db, patient_id)
+    system_prompt = f"{ASSISTANT_INSTRUCTIONS}\n\nPATIENT RECORDS:\n{context}"
 
-    try:
-        from openai import OpenAI
-
-        context = build_patient_context(db, patient_id)
-        client = OpenAI(api_key=settings.OPENAI_API_KEY)
-        api_messages = [
-            {"role": "system", "content": f"{ASSISTANT_INSTRUCTIONS}\n\nPATIENT RECORDS:\n{context}"},
-            *[{"role": m["role"], "content": m["content"]} for m in messages],
-        ]
-        resp = client.chat.completions.create(
-            model=settings.OPENAI_MODEL,
-            messages=api_messages,
-            temperature=0.3,
+    if settings.gemini_configured:
+        history_text = "\n".join(
+            f"{'Patient' if m.get('role') == 'user' else 'Assistant'}: {m.get('content', '')}"
+            for m in messages
+            if m.get("content")
         )
-        reply = resp.choices[0].message.content or "I could not generate a response right now."
-        return {"reply": reply}
-    except Exception as exc:
-        return {"error": f"Assistant request failed: {str(exc)}"}
+        reply, err = gemini_generate_text(history_text or "Hello", system_instruction=system_prompt)
+        if reply:
+            return {"reply": reply, "provider": "gemini"}
+        if not settings.OPENAI_API_KEY:
+            return {"error": err or "Gemini request failed."}
+
+    if settings.OPENAI_API_KEY:
+        try:
+            from openai import OpenAI
+
+            client = OpenAI(api_key=settings.OPENAI_API_KEY)
+            api_messages = [
+                {"role": "system", "content": system_prompt},
+                *[{"role": m["role"], "content": m["content"]} for m in messages],
+            ]
+            resp = client.chat.completions.create(
+                model=settings.OPENAI_MODEL,
+                messages=api_messages,
+                temperature=0.3,
+            )
+            reply = resp.choices[0].message.content or "I could not generate a response right now."
+            return {"reply": reply, "provider": "openai"}
+        except Exception as exc:
+            return {"error": f"Assistant request failed: {str(exc)}"}
+
+    return {
+        "error": "AI Assistant is not configured. Set GEMINI_API_KEY (or OPENAI_API_KEY) in backend/.env."
+    }
