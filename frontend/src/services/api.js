@@ -1,6 +1,11 @@
 import axios from "axios";
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api";
+function normalizeApiBaseUrl(raw) {
+  const clean = (raw || "http://localhost:8000/api").trim().replace(/\/+$/, "");
+  return clean.endsWith("/api") ? clean : `${clean}/api`;
+}
+
+export const API_BASE_URL = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
 
 const ACCESS_KEY = "pillsync.access_token";
 const REFRESH_KEY = "pillsync.refresh_token";
