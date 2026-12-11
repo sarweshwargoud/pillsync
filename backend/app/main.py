@@ -132,6 +132,18 @@ app.include_router(voice.router, prefix=api_prefix)
 app.include_router(sync.router, prefix=api_prefix)
 
 
+@app.get("/")
+def root_info():
+    return {
+        "status": "ok",
+        "service": "pillsync-backend",
+        "environment": settings.ENVIRONMENT,
+        "health": "/health",
+        "docs": "/docs",
+        "api_prefix": settings.API_PREFIX,
+    }
+
+
 @app.get("/health")
 @app.get(f"{api_prefix}/health")
 def health_check():
