@@ -67,6 +67,31 @@ def create_reset_token(subject: str) -> str:
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
+def create_google_state_token(
+    *,
+    role: str,
+    redirect_uri: str,
+    nonce: str,
+    next_path: Optional[str] = None,
+    remember: bool = True,
+    management_preference: Optional[str] = None,
+) -> str:
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(minutes=10)
+    payload: dict[str, Any] = {
+        "sub": nonce,
+        "type": "google_oauth_state",
+        "role": role,
+        "redirect_uri": redirect_uri,
+        "next_path": next_path,
+        "remember": bool(remember),
+        "management_preference": management_preference,
+        "iat": int(now.timestamp()),
+        "exp": int(expire.timestamp()),
+    }
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
 def create_patient_invite_token(
     caregiver_id: str,
     caregiver_name: str,

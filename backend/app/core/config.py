@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     BHASHINI_INFERENCE_API_KEY: str = ""
     BHASHINI_PIPELINE_URL: str = "https://meity-auth.ulcacontrib.org/ulca/apis/v0/model/getModelsPipeline"
 
+    # Google OAuth 2.0 (Continue with Google)
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = ""
+
     @model_validator(mode="after")
     def _normalize_deployment_settings(self) -> "Settings":
         url = (self.DATABASE_URL or "").strip()
@@ -140,6 +145,10 @@ class Settings(BaseSettings):
     @property
     def gemini_configured(self) -> bool:
         return bool(self.GEMINI_API_KEY)
+
+    @property
+    def google_oauth_configured(self) -> bool:
+        return bool(self.GOOGLE_CLIENT_ID and self.GOOGLE_CLIENT_SECRET)
 
 
 @lru_cache

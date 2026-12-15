@@ -15,6 +15,7 @@ import { LoginChooserPage } from "@/pages/auth/LoginChooserPage";
 import { RoleLoginPage } from "@/pages/auth/RoleLoginPage";
 import { SignupPage } from "@/pages/auth/SignupPage";
 import { ForgotPasswordPage } from "@/pages/auth/ForgotPasswordPage";
+import { GoogleCallbackPage } from "@/pages/auth/GoogleCallbackPage";
 import { PatientInvitePage } from "@/pages/auth/PatientInvitePage";
 import { ResetPasswordPage } from "@/pages/auth/ResetPasswordPage";
 
@@ -88,6 +89,7 @@ export function AppRoutes() {
         <Route path="/login" element={<LoginChooserPage />} />
         <Route path="/login/:role" element={<RoleLoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
+        <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/invite" element={<PatientInvitePage />} />

@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AuthLayout } from "@/layouts/AuthLayout";
+import { AuthOrDivider, GoogleContinueButton } from "@/components/auth/GoogleContinueButton";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { ROLE_CARD } from "@/components/auth/RoleCards";
 import { DEMO_ACCOUNTS, isAppRole, ROLE_META } from "@/utils/constants";
@@ -120,33 +121,42 @@ export function RoleLoginPage() {
         </Alert>
       )}
 
-      <form onSubmit={form.handleSubmit(onSubmit)} className="mt-6 space-y-4 rounded-2xl border bg-card p-6 shadow-card" noValidate>
-        <div className="space-y-1.5">
-          <Label htmlFor="email">Email</Label>
-          <Input id="email" type="email" autoComplete="email" placeholder="you@example.com" aria-invalid={!!errors.email} {...form.register("email")} />
-          {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
-        </div>
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="password">Password</Label>
-            <Link to="/forgot-password" className="text-xs font-medium text-primary hover:underline">
-              Forgot password?
-            </Link>
+      <div className="mt-6 rounded-2xl border bg-card p-6 shadow-card">
+        <GoogleContinueButton
+          role={role}
+          remember={form.watch("remember")}
+          disabled={busy !== null}
+          onError={setError}
+        />
+        <AuthOrDivider />
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+          <div className="space-y-1.5">
+            <Label htmlFor="email">Email</Label>
+            <Input id="email" type="email" autoComplete="email" placeholder="you@example.com" aria-invalid={!!errors.email} {...form.register("email")} />
+            {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
           </div>
-          <PasswordInput id="password" autoComplete="current-password" aria-invalid={!!errors.password} {...form.register("password")} />
-          {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
-        </div>
-        <div className="flex items-center gap-2">
-          <Checkbox id="remember" checked={form.watch("remember")} onCheckedChange={(v) => form.setValue("remember", v === true)} />
-          <Label htmlFor="remember" className="text-sm font-normal text-muted-foreground">
-            Remember me on this device
-          </Label>
-        </div>
-        <Button type="submit" className="w-full" size="lg" disabled={busy !== null}>
-          {busy === "form" && <Loader2 className="size-4 animate-spin" />}
-          Sign in as {ROLE_META[role].label.toLowerCase()}
-        </Button>
-      </form>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="password">Password</Label>
+              <Link to="/forgot-password" className="text-xs font-medium text-primary hover:underline">
+                Forgot password?
+              </Link>
+            </div>
+            <PasswordInput id="password" autoComplete="current-password" aria-invalid={!!errors.password} {...form.register("password")} />
+            {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
+          </div>
+          <div className="flex items-center gap-2">
+            <Checkbox id="remember" checked={form.watch("remember")} onCheckedChange={(v) => form.setValue("remember", v === true)} />
+            <Label htmlFor="remember" className="text-sm font-normal text-muted-foreground">
+              Remember me on this device
+            </Label>
+          </div>
+          <Button type="submit" className="w-full" size="lg" disabled={busy !== null}>
+            {busy === "form" && <Loader2 className="size-4 animate-spin" />}
+            Sign in as {ROLE_META[role].label.toLowerCase()}
+          </Button>
+        </form>
+      </div>
 
       <div className="mt-4 rounded-2xl border border-dashed border-primary/30 bg-primary-soft/50 p-4">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">

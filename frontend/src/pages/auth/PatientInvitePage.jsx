@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { CalendarClock, CheckCircle2, HeartHandshake, Loader2, ShieldCheck, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { AuthLayout } from "@/layouts/AuthLayout";
+import { AuthOrDivider, GoogleContinueButton } from "@/components/auth/GoogleContinueButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -249,11 +250,20 @@ export function PatientInvitePage() {
                       </div>
                     </div>
                   ) : (
-                    <Tabs value={authTab} onValueChange={setAuthTab}>
-                      <TabsList className="grid w-full grid-cols-2">
-                        <TabsTrigger value="signin">Sign in ({targetRole})</TabsTrigger>
-                        <TabsTrigger value="signup">New {targetRole} account</TabsTrigger>
-                      </TabsList>
+                    <div className="space-y-4">
+                      <GoogleContinueButton
+                        role={targetRole}
+                        nextPath={`/invite?token=${encodeURIComponent(token)}`}
+                        label={`Continue with Google (${targetRole})`}
+                        disabled={busy}
+                        onError={setError}
+                      />
+                      <AuthOrDivider />
+                      <Tabs value={authTab} onValueChange={setAuthTab}>
+                        <TabsList className="grid w-full grid-cols-2">
+                          <TabsTrigger value="signin">Sign in ({targetRole})</TabsTrigger>
+                          <TabsTrigger value="signup">New {targetRole} account</TabsTrigger>
+                        </TabsList>
 
                       <TabsContent value="signin" className="mt-4">
                         <form onSubmit={handleSignIn} className="space-y-4">
@@ -329,8 +339,9 @@ export function PatientInvitePage() {
                             Create {targetRole} account
                           </Button>
                         </form>
-                      </TabsContent>
-                    </Tabs>
+                        </TabsContent>
+                      </Tabs>
+                    </div>
                   )}
                 </>
               )}

@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AuthLayout } from "@/layouts/AuthLayout";
+import { AuthOrDivider, GoogleContinueButton } from "@/components/auth/GoogleContinueButton";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { useAuth } from "@/context/AuthContext";
 import { patientService } from "@/services/patientService";
@@ -104,7 +105,15 @@ export function SignupPage() {
         </Alert>
       )}
 
-      <form onSubmit={form.handleSubmit(onSubmit)} className="mt-5 space-y-4 rounded-2xl border bg-card p-6 shadow-card" noValidate>
+      <div className="mt-5 rounded-2xl border bg-card p-6 shadow-card">
+        <GoogleContinueButton
+          role={role}
+          managementPreference={role === "patient" ? managementPref : undefined}
+          label={`Continue with Google as ${role}`}
+          onError={setError}
+        />
+        <AuthOrDivider />
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
         <div className="space-y-1.5">
           <Label htmlFor="full_name">Full name</Label>
           <Input id="full_name" autoComplete="name" {...form.register("full_name")} aria-invalid={!!errors.full_name} />
@@ -168,7 +177,8 @@ export function SignupPage() {
           {form.formState.isSubmitting && <Loader2 className="size-4 animate-spin" />}
           Create {role} account
         </Button>
-      </form>
+        </form>
+      </div>
       <p className="mt-6 text-center text-sm text-muted-foreground">
         Already have an account?{" "}
         <Link to="/login" className="font-medium text-primary hover:underline">

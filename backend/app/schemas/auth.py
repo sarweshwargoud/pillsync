@@ -86,3 +86,15 @@ class TokenResponse(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     user: CurrentUserResponse
+
+
+class GoogleExchangeRequest(BaseModel):
+    code: str = Field(min_length=4)
+    state: str = Field(min_length=10)
+    timezone: str = "UTC"
+
+
+class GoogleAuthResponse(TokenResponse):
+    role: str
+    is_new_user: bool = False
+    next_path: Optional[str] = None

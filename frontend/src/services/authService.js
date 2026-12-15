@@ -9,6 +9,18 @@ export const authService = {
     const { data } = await api.post("/auth/register", payload);
     return data;
   },
+  async getGoogleConfig() {
+    const { data } = await api.get("/auth/google/config");
+    return data;
+  },
+  async getGoogleUrl(params) {
+    const { data } = await api.get("/auth/google/url", { params });
+    return data;
+  },
+  async exchangeGoogleCode(payload) {
+    const { data } = await api.post("/auth/google/exchange", payload);
+    return data;
+  },
   async me() {
     const { data } = await api.get("/auth/me");
     return data;

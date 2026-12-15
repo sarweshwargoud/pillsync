@@ -1,10 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+import secrets
+from typing import Literal, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import (
     create_access_token,
+    create_google_state_token,
     create_refresh_token,
     create_reset_token,
     decode_token,
@@ -21,6 +25,8 @@ from app.schemas.auth import (
     CurrentUserResponse,
     DemoRequest,
     ForgotPasswordRequest,
+    GoogleAuthResponse,
+    GoogleExchangeRequest,
     LoginRequest,
     ProfileSchema,
     RefreshRequest,
@@ -30,6 +36,13 @@ from app.schemas.auth import (
 )
 from app.schemas.enhancements import PatientPreferencesSchema
 from app.services.demo_service import ensure_demo_accounts
+from app.services.google_auth_service import (
+    build_google_authorize_url,
+    fetch_google_userinfo,
+    new_oauth_nonce,
+    resolve_redirect_uri,
+    sanitize_next_path,
+)
 from app.services.preference_service import get_or_create_patient_preferences
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -236,3 +249,123 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
 def setup_demo_accounts(payload: DemoRequest, db: Session = Depends(get_db)):
     result = ensure_demo_accounts(db, timezone_str=payload.timezone or "Asia/Kolkata")
     return {"ok": True, **result}
+
+
+@router.get("/google/config")
+def google_oauth_config():
+    return {"enabled": settings.google_oauth_configured}
+
+
+@router.get("/google/url")
+def get_google_oauth_url(
+    role: Literal["patient", "caregiver", "admin"] = Query(default="patient"),
+    origin: Optional[str] = Query(default=None),
+    next_path: Optional[str] = Query(default=None, alias="next"),
+    remember: bool = Query(default=True),
+    management_preference: Optional[Literal["independent", "caregiver_assisted", "both"]] = Query(default=None),
+):
+    redirect_uri = resolve_redirect_uri(origin)
+    state = create_google_state_token(
+        role=role,
+        redirect_uri=redirect_uri,
+        nonce=new_oauth_nonce(),
+        next_path=sanitize_next_path(next_path),
+        remember=remember,
+        management_preference=management_preference,
+    )
+    auth_url = build_google_authorize_url(redirect_uri=redirect_uri, state=state)
+    return {"auth_url": auth_url, "redirect_uri": redirect_uri}
+
+
+@router.post("/google/exchange", response_model=GoogleAuthResponse)
+def exchange_google_oauth(payload: GoogleExchangeRequest, db: Session = Depends(get_db)):
+    state_data = decode_token(payload.state, expected_type="google_oauth_state")
+    requested_role = str(state_data.get("role") or "patient")
+    if requested_role not in ("patient", "caregiver", "admin"):
+        requested_role = "patient"
+    redirect_uri = str(state_data.get("redirect_uri") or resolve_redirect_uri(None))
+    remember = bool(state_data.get("remember", True))
+    next_path = sanitize_next_path(state_data.get("next_path"))
+    mgmt_pref = state_data.get("management_preference")
+
+    google_user = fetch_google_userinfo(code=payload.code, redirect_uri=redirect_uri)
+    email = google_user["email"]
+    user = db.query(Profile).filter(Profile.email == email).first()
+    is_new_user = False
+
+    if user:
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This account has been deactivated. Contact your administrator.",
+            )
+        roles = user.role_names
+        if requested_role not in roles:
+            actual = roles[0] if roles else None
+            role_labels = {"patient": "patient", "caregiver": "caregiver", "admin": "administrator"}
+            msg = (
+                f"This is a {role_labels.get(actual, actual)} account. Please use the {role_labels.get(actual, actual).title()} login instead."
+                if actual
+                else "This account has no role assigned yet. Contact your administrator."
+            )
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
+        if not user.avatar_url and google_user.get("picture"):
+            user.avatar_url = google_user["picture"]
+        db.add(
+            AuditLog(
+                actor_id=user.id,
+                action="login",
+                target_type="user",
+                target_id=user.id,
+                details={"provider": "google", "role": requested_role},
+            )
+        )
+        db.commit()
+        db.refresh(user)
+    else:
+        if requested_role == "admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Administrator accounts cannot be created with Google sign-up. Sign in with an existing admin account.",
+            )
+        is_new_user = True
+        user = Profile(
+            full_name=google_user["name"] or email.split("@")[0],
+            email=email,
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            avatar_url=google_user.get("picture"),
+            timezone=payload.timezone or "UTC",
+            is_active=True,
+            is_demo=False,
+        )
+        db.add(user)
+        db.flush()
+
+        db.add(UserRole(user_id=user.id, role=requested_role))
+        db.add(NotificationPreference(user_id=user.id))
+        if requested_role == "patient":
+            db.add(
+                PatientPreference(
+                    patient_id=user.id,
+                    management_preference=mgmt_pref if mgmt_pref in ("independent", "caregiver_assisted", "both") else "independent",
+                )
+            )
+        db.add(
+            AuditLog(
+                actor_id=user.id,
+                action="user_created",
+                target_type="user",
+                target_id=user.id,
+                details={"provider": "google", "role": requested_role, "email": email},
+            )
+        )
+        db.commit()
+        db.refresh(user)
+
+    tokens = _issue_tokens(user, remember=remember, db=db)
+    return GoogleAuthResponse(
+        **tokens.model_dump(),
+        role=requested_role,
+        is_new_user=is_new_user,
+        next_path=next_path,
+    )

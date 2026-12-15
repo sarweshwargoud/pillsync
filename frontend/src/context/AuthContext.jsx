@@ -60,6 +60,13 @@ export function AuthProvider({ children }) {
     return res.user;
   }, []);
 
+  const completeOAuthSignIn = useCallback((tokenRes, remember = true) => {
+    setTokens(tokenRes.access_token, tokenRes.refresh_token);
+    setRememberMe(remember);
+    setUser(tokenRes.user);
+    return tokenRes.user;
+  }, []);
+
   const signOut = useCallback(async () => {
     try {
       if (getAccessToken()) await authService.logout();
@@ -78,6 +85,7 @@ export function AuthProvider({ children }) {
     refreshMe,
     signIn,
     signUp,
+    completeOAuthSignIn,
     signOut,
   };
 
