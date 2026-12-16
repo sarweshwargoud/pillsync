@@ -1,3 +1,5 @@
+import { EXTRA_CORE_TRANSLATIONS, LANDING_TRANSLATIONS } from "./landingTranslations";
+
 export const TRANSLATIONS = {
   en: {
     "greeting.morning": "Good morning",
@@ -833,8 +835,15 @@ export const TRANSLATIONS = {
 };
 
 export function translate(langCode, key, varsOrFallback = null, fallback = null) {
-  const dict = TRANSLATIONS[langCode] || TRANSLATIONS.en;
-  let template = dict[key] || TRANSLATIONS.en[key];
+  const dict = TRANSLATIONS[langCode] || {};
+  const landingDict = LANDING_TRANSLATIONS[langCode] || {};
+  const extraDict = EXTRA_CORE_TRANSLATIONS[langCode] || {};
+  let template =
+    dict[key] ||
+    landingDict[key] ||
+    extraDict[key] ||
+    TRANSLATIONS.en[key] ||
+    LANDING_TRANSLATIONS.en[key];
   let vars = null;
   let explicitFallback = fallback;
 

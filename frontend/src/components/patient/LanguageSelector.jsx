@@ -54,7 +54,7 @@ export function LanguageSelector({ value = "en", onChange, compact = false, alig
               <span className="text-muted-foreground">– {current.nativeName}</span>
             </span>
             <Badge variant={current.uiSupported ? "secondary" : "outline"} className="ml-2 shrink-0 text-[10px]">
-              {current.speechTested ? "Full Voice + UI" : current.uiSupported ? "UI + Fallback" : "Beta Fallback"}
+              {current.speechTested ? "Full Voice + UI" : current.uiSupported ? "UI Ready" : "Beta Fallback"}
             </Badge>
           </Button>
         )}

@@ -8,15 +8,15 @@ import { LanguageSelector } from "@/components/patient/LanguageSelector";
 import { usePreferences } from "@/context/PreferencesContext";
 
 const LINKS = [
-  { to: "/", label: "Home" },
-  { to: "/features", label: "Features" },
-  { to: "/how-it-works", label: "How It Works" },
-  { to: "/about", label: "About" },
+  { to: "/", key: "pub.nav.home", fallback: "Home" },
+  { to: "/features", key: "pub.nav.features", fallback: "Features" },
+  { to: "/how-it-works", key: "pub.nav.howItWorks", fallback: "How It Works" },
+  { to: "/about", key: "pub.nav.about", fallback: "About" },
 ];
 
 export function PublicLayout({ children }) {
   const [open, setOpen] = useState(false);
-  const { language, updatePreferences } = usePreferences();
+  const { language, updatePreferences, t } = usePreferences();
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <header className="sticky top-0 z-40 border-b border-border/70 bg-background/80 backdrop-blur-md">
@@ -34,7 +34,7 @@ export function PublicLayout({ children }) {
                   `rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-foreground ${isActive ? "text-primary" : "text-muted-foreground"}`
                 }
               >
-                {l.label}
+                {t(l.key, l.fallback)}
               </NavLink>
             ))}
           </nav>
@@ -46,78 +46,86 @@ export function PublicLayout({ children }) {
               onChange={(code) => void updatePreferences({ preferred_language: code })}
             />
             <Button asChild variant="ghost">
-              <Link to="/login">Login</Link>
+              <Link to="/login">{t("pub.nav.login", "Login")}</Link>
             </Button>
             <Button asChild>
-              <Link to="/signup">Get Started</Link>
+              <Link to="/signup">{t("pub.nav.getStarted", "Get Started")}</Link>
             </Button>
           </div>
-          <Sheet open={open} onOpenChange={setOpen}>
-            <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="ml-auto md:hidden" aria-label="Open menu">
-                <Menu className="size-5" />
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="right" className="w-72">
-              <SheetHeader>
-                <SheetTitle>
-                  <Logo />
-                </SheetTitle>
-              </SheetHeader>
-              <nav className="mt-6 flex flex-col gap-1 px-4" aria-label="Mobile">
-                {LINKS.map((l) => (
-                  <Link key={l.to} to={l.to} onClick={() => setOpen(false)} className="rounded-md px-3 py-2.5 text-sm font-medium hover:bg-accent">
-                    {l.label}
-                  </Link>
-                ))}
-                <div className="mt-4 grid gap-2">
-                  <Button asChild variant="outline">
-                    <Link to="/login" onClick={() => setOpen(false)}>Login</Link>
-                  </Button>
-                  <Button asChild>
-                    <Link to="/signup" onClick={() => setOpen(false)}>Get Started</Link>
-                  </Button>
-                </div>
-              </nav>
-            </SheetContent>
-          </Sheet>
+          <div className="ml-auto flex items-center gap-2 md:hidden">
+            <LanguageSelector
+              compact
+              align="end"
+              value={language}
+              onChange={(code) => void updatePreferences({ preferred_language: code })}
+            />
+            <Sheet open={open} onOpenChange={setOpen}>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label="Open menu">
+                  <Menu className="size-5" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="right" className="w-72">
+                <SheetHeader>
+                  <SheetTitle>
+                    <Logo />
+                  </SheetTitle>
+                </SheetHeader>
+                <nav className="mt-6 flex flex-col gap-1 px-4" aria-label="Mobile">
+                  {LINKS.map((l) => (
+                    <Link key={l.to} to={l.to} onClick={() => setOpen(false)} className="rounded-md px-3 py-2.5 text-sm font-medium hover:bg-accent">
+                      {t(l.key, l.fallback)}
+                    </Link>
+                  ))}
+                  <div className="mt-4 grid gap-2">
+                    <Button asChild variant="outline">
+                      <Link to="/login" onClick={() => setOpen(false)}>{t("pub.nav.login", "Login")}</Link>
+                    </Button>
+                    <Button asChild>
+                      <Link to="/signup" onClick={() => setOpen(false)}>{t("pub.nav.getStarted", "Get Started")}</Link>
+                    </Button>
+                  </div>
+                </nav>
+              </SheetContent>
+            </Sheet>
+          </div>
         </div>
       </header>
       <main className="flex-1">{children}</main>
-      <Footer />
+      <Footer t={t} />
     </div>
   );
 }
 
-function Footer() {
+function Footer({ t }) {
   return (
     <footer className="border-t bg-card">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr_1.2fr]">
         <div>
           <Logo />
-          <p className="mt-3 max-w-xs text-sm text-muted-foreground">Smarter Medication. Healthier Living.</p>
+          <p className="mt-3 max-w-xs text-sm text-muted-foreground">{t("pub.footer.tagline", "Smarter Medication. Healthier Living.")}</p>
           <p className="mt-4 max-w-xs text-xs text-muted-foreground">
-            PillSync helps you follow the plan your doctor gave you. It does not provide medical advice, diagnosis or treatment.
+            {t("pub.footer.disclaimer", "PillSync helps you follow the plan your doctor gave you. It does not provide medical advice, diagnosis or treatment.")}
           </p>
         </div>
         <div>
-          <h3 className="text-sm font-semibold">Product</h3>
+          <h3 className="text-sm font-semibold">{t("pub.footer.product", "Product")}</h3>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-            <li><Link to="/features" className="hover:text-foreground">Features</Link></li>
-            <li><Link to="/how-it-works" className="hover:text-foreground">How it works</Link></li>
-            <li><Link to="/login" className="hover:text-foreground">Login</Link></li>
+            <li><Link to="/features" className="hover:text-foreground">{t("pub.nav.features", "Features")}</Link></li>
+            <li><Link to="/how-it-works" className="hover:text-foreground">{t("pub.nav.howItWorks", "How It Works")}</Link></li>
+            <li><Link to="/login" className="hover:text-foreground">{t("pub.nav.login", "Login")}</Link></li>
           </ul>
         </div>
         <div>
-          <h3 className="text-sm font-semibold">Company</h3>
+          <h3 className="text-sm font-semibold">{t("pub.footer.company", "Company")}</h3>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-            <li><Link to="/about" className="hover:text-foreground">About</Link></li>
-            <li><Link to="/privacy" className="hover:text-foreground">Privacy policy</Link></li>
-            <li><Link to="/terms" className="hover:text-foreground">Terms of service</Link></li>
+            <li><Link to="/about" className="hover:text-foreground">{t("pub.nav.about", "About")}</Link></li>
+            <li><Link to="/privacy" className="hover:text-foreground">{t("pub.footer.privacy", "Privacy policy")}</Link></li>
+            <li><Link to="/terms" className="hover:text-foreground">{t("pub.footer.terms", "Terms of service")}</Link></li>
           </ul>
         </div>
         <div>
-          <h3 className="text-sm font-semibold">Contact</h3>
+          <h3 className="text-sm font-semibold">{t("pub.footer.contact", "Contact")}</h3>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
             <li className="flex items-center gap-2"><Mail className="size-4 shrink-0" /> support@pillsync.app</li>
             <li className="flex items-center gap-2"><Phone className="size-4 shrink-0" /> +1 (555) 010-7788</li>
@@ -127,8 +135,8 @@ function Footer() {
       </div>
       <div className="border-t">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p>© {new Date().getFullYear()} PillSync. All rights reserved.</p>
-          <p>Made for patients, families and care teams.</p>
+          <p>© {new Date().getFullYear()} PillSync. {t("pub.footer.rights", "All rights reserved.")}</p>
+          <p>{t("pub.footer.madeFor", "Made for patients, families and care teams.")}</p>
         </div>
       </div>
     </footer>

@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { HeartPulse, Lock, Scale, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PublicLayout } from "@/layouts/PublicLayout";
+import { usePreferences } from "@/context/PreferencesContext";
 
 const VALUES = [
   { icon: HeartPulse, t: "Patients first", d: "Every screen is designed to make following your treatment plan easier, not more complicated." },
@@ -11,12 +12,13 @@ const VALUES = [
 ];
 
 export function AboutPage() {
+  const { t } = usePreferences();
   return (
     <PublicLayout>
       <section className="bg-hero-glow">
         <div className="mx-auto max-w-3xl px-4 pb-12 pt-16 text-center sm:px-6">
-          <p className="text-sm font-semibold uppercase tracking-wider text-teal">About</p>
-          <h1 className="mt-2 text-4xl font-extrabold tracking-tight sm:text-5xl">Smarter Medication. Healthier Living.</h1>
+          <p className="text-sm font-semibold uppercase tracking-wider text-teal">{t("pub.nav.about", "About")}</p>
+          <h1 className="mt-2 text-4xl font-extrabold tracking-tight sm:text-5xl">{t("home.badge", "Smarter Medication. Healthier Living.")}</h1>
           <p className="mt-4 text-lg text-muted-foreground">
             Around half of people with long-term conditions don't take their medicines as prescribed. Forgotten doses, confusing
             schedules and surprise empty bottles all add up. PillSync brings reminders, records and refills into one calm place — and
