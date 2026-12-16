@@ -232,6 +232,94 @@ def _localize(text_en: str, text_te: str, text_hi: str, lang: str) -> str:
     return res["translated_text"]
 
 
+def _join_natural(items: list[str], lang: str = "en") -> str:
+    items = [i for i in items if i]
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    conj = " మరియు " if lang == "te" else (" और " if lang == "hi" else " and ")
+    if len(items) == 2:
+        return f"{items[0]}{conj}{items[1]}"
+    return ", ".join(items[:-1]) + f", {conj.strip()} {items[-1]}" if lang == "en" else ", ".join(items[:-1]) + f"{conj}{items[-1]}"
+
+
+def _humanize_spoken_text(text: str, lang: str = "en") -> str:
+    """Convert markdown/shorthand/list text into natural, human-sounding speech text."""
+    s = (text or "").strip()
+    if not s:
+        return ""
+
+    # Strip markdown links [label](url) -> label and raw URLs
+    s = re.sub(r"\[([^\]]+)\]\((?:https?://|/)[^)]+\)", r"\1", s)
+    s = re.sub(r"https?://\S+", "", s)
+
+    # Expand tilde approximate counts before stripping markdown characters (`~` could be inside ~)
+    if lang == "te":
+        s = re.sub(r"~\s*(\d+)", r"సుమారు \1", s)
+    elif lang == "hi":
+        s = re.sub(r"~\s*(\d+)", r"लगभग \1", s)
+    else:
+        s = re.sub(r"~\s*(\d+)", r"about \1", s)
+
+    # Strip markdown formatting (**bold**, __bold__, *italic*, `code`, # headings)
+    s = re.sub(r"```[\s\S]*?```", " ", s)
+    s = re.sub(r"`([^`]+)`", r"\1", s)
+    s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+    s = re.sub(r"__([^_]+)__", r"\1", s)
+    s = re.sub(r"(?<!\w)\*([^*]+)\*(?!\w)", r"\1", s)
+    s = re.sub(r"[*_~`#]+", " ", s)
+
+    # Convert line-start bullets / numbers into smooth sentence pauses
+    lines = [re.sub(r"^\s*(?:[-•*]|\d+[.)])\s+", "", ln).strip() for ln in s.splitlines()]
+    lines = [ln for ln in lines if ln]
+    joined_lines: list[str] = []
+    for ln in lines:
+        if ln[-1] not in ".!?।,;:":
+            joined_lines.append(ln + ".")
+        else:
+            joined_lines.append(ln)
+    s = " ".join(joined_lines)
+
+    # Remove parenthetical brackets while preserving smooth phrasing
+    if lang == "en":
+        s = re.sub(r"\(\s*(\d{1,2}:\d{2}\s*(?:AM|PM|am|pm))\s*\)", r" at \1", s)
+    s = re.sub(r"\(([^)]+)\)", r", \1,", s)
+
+    # Replace separators that TTS reads stiffly
+    s = s.replace(";", ". ")
+    s = s.replace("·", ", ").replace("|", ", ").replace("—", ", ").replace("–", ", ")
+
+    # Language-aware symbol and dosage unit expansion
+    if lang == "te":
+        s = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"\1 శాతం", s)
+        s = s.replace("&", " మరియు ")
+    elif lang == "hi":
+        s = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"\1 प्रतिशत", s)
+        s = s.replace("&", " और ")
+    else:
+        s = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"\1 percent", s)
+        s = s.replace("&", " and ")
+        s = re.sub(r"\bn/a\b", "not available yet", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b(\d+(?:\.\d+)?)\s*mg\b", r"\1 milligrams", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b(\d+(?:\.\d+)?)\s*mcg\b", r"\1 micrograms", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b(\d+(?:\.\d+)?)\s*ml\b", r"\1 milliliters", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b1\s*tabs?\b", "1 tablet", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b(\d+)\s*tabs?\b", r"\1 tablets", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b1\s*caps?\b", "1 capsule", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b(\d+)\s*caps?\b", r"\1 capsules", s, flags=re.IGNORECASE)
+
+    # Soften robotic label colons ("Confirmed: ...", "Next dose: ...") without touching clock times (8:00)
+    s = re.sub(r"(?<!\d):(?=\s)", ", ", s)
+
+    # Tidy spacing and punctuation collisions
+    s = re.sub(r"\s+([,.!?।])", r"\1", s)
+    s = re.sub(r"([,.])\s*([,.])+", r"\1", s)
+    s = re.sub(r",\s*\.", ".", s)
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    return s
+
+
 def process_voice_interaction(
     db: Session,
     *,
@@ -257,6 +345,7 @@ def process_voice_interaction(
     updated_language: Optional[str] = None
     interaction_status = "completed"
     reply = ""
+    spoken_reply: Optional[str] = None
 
     # Handle explicit UI confirmation payload if patient tapped/confirmed a disambiguation card
     if target_medication_id and target_scheduled_for and confirm_action is True and intent not in ("confirm_missed", "confirm_snooze"):
@@ -358,10 +447,17 @@ def process_voice_interaction(
                 )
             elif chosen["status"] == action_type and action_type in ("taken", "missed"):
                 med_label = f"{chosen['medication'].name} ({chosen['time_str']})"
+                spoken_label = f"{chosen['medication'].name} at {chosen['time_str']}" if lang == "en" else f"{chosen['medication'].name}, {chosen['time_str']}"
                 reply = _localize(
                     f"{med_label} is already recorded as {action_type}. No duplicate entry was created.",
                     f"{med_label} ఇప్పటికే {action_type} గా నమోదైంది. మళ్లీ డూప్లికేట్ ఎంట్రీ వేయలేదు.",
                     f"{med_label} पहले से ही दर्ज है। कोई डुप्लिकेट रिकॉर्ड नहीं बनाया गया।",
+                    lang,
+                )
+                spoken_reply = _localize(
+                    f"You are all set. Your {spoken_label} dose is already recorded as {action_type}, so I did not add a duplicate.",
+                    f"{chosen['medication'].name}, {chosen['time_str']} మందు ఇప్పటికే నమోదై ఉంది, అందుకే మళ్లీ జోడించలేదు.",
+                    f"{chosen['medication'].name}, {chosen['time_str']} की खुराक पहले से दर्ज है, इसलिए दोबारा नहीं जोड़ा गया है।",
                     lang,
                 )
                 action_result = VoiceActionCandidate(
@@ -387,11 +483,18 @@ def process_voice_interaction(
                     tz=tz_name,
                 )
                 med_label = f"{chosen['medication'].name} ({chosen['time_str']})"
+                spoken_label = f"{chosen['medication'].name} at {chosen['time_str']}" if lang == "en" else f"{chosen['medication'].name}, {chosen['time_str']}"
                 if target_status == "taken":
                     reply = _localize(
                         f"Confirmed: {med_label} marked as taken.",
                         f"నిర్ధారించబడింది: {med_label} తీసుకున్నట్లు నమోదైంది.",
                         f"पुष्टि हो गई: {med_label} को ली गई के रूप में दर्ज कर दिया गया है।",
+                        lang,
+                    )
+                    spoken_reply = _localize(
+                        f"Got it, I have marked your {spoken_label} dose as taken. Well done!",
+                        f"సరే అండీ, {chosen['medication'].name} తీసుకున్నట్లు నమోదు చేశాను.",
+                        f"ठीक है, मैंने {chosen['medication'].name} की खुराक ली गई दर्ज कर दी है। बहुत अच्छा!",
                         lang,
                     )
                 elif target_status == "missed":
@@ -401,11 +504,23 @@ def process_voice_interaction(
                         f"दर्ज किया गया: {med_label} को नहीं ली गई के रूप में चिह्नित किया गया है।",
                         lang,
                     )
+                    spoken_reply = _localize(
+                        f"Okay, I have noted that {spoken_label} was not taken yet.",
+                        f"సరే, {chosen['medication'].name} ఇంకా తీసుకోలేదని నమోదు చేశాను.",
+                        f"ठीक है, मैंने दर्ज कर दिया है कि {chosen['medication'].name} अभी नहीं ली गई है।",
+                        lang,
+                    )
                 else:
                     reply = _localize(
                         f"Okay, I will remind you about {med_label} in 15 minutes.",
                         f"సరే, {med_label} గురించి 15 నిమిషాల్లో మళ్లీ గుర్తుచేస్తాను.",
                         f"ठीक है, मैं आपको {med_label} के बारे में 15 मिनट बाद फिर याद दिलाऊँगा।",
+                        lang,
+                    )
+                    spoken_reply = _localize(
+                        f"Sure, I will gently remind you about {spoken_label} in 15 minutes.",
+                        f"సరే అండీ, {chosen['medication'].name} గురించి 15 నిమిషాల్లో మళ్లీ గుర్తుచేస్తాను.",
+                        f"जी बिल्कुल, मैं आपको {chosen['medication'].name} के बारे में 15 मिनट बाद फिर याद दिलाऊँगा।",
                         lang,
                     )
                 action_result = VoiceActionCandidate(
@@ -429,6 +544,12 @@ def process_voice_interaction(
                 "आज के लिए आपकी कोई दवाई निर्धारित नहीं है।",
                 lang,
             )
+            spoken_reply = _localize(
+                "You do not have any medicines scheduled for today.",
+                "ఈరోజు మీకు ఏ మందులూ లేవు, విశ్రాంతి తీసుకోండి.",
+                "आज के लिए आपकी कोई दवाई निर्धारित नहीं है।",
+                lang,
+            )
         else:
             med_list = ", ".join(f"{d['medication'].name} ({d['time_str']})" for d in today_doses)
             next_en = f"Next dose: {next_item['medication'].name} at {next_item['time_str']}." if next_item else "All doses for today are complete."
@@ -438,6 +559,21 @@ def process_voice_interaction(
                 f"Today you have {total} scheduled doses ({taken_cnt} taken): {med_list}. {next_en}",
                 f"ఈరోజు మీకు {total} మందులు షెడ్యూల్ చేయబడ్డాయి ({taken_cnt} తీసుకున్నారు): {med_list}. {next_te}",
                 f"आज आपकी {total} दवाइयाँ निर्धारित हैं ({taken_cnt} ली जा चुकी हैं): {med_list}। {next_hi}",
+                lang,
+            )
+            spoken_items_en = _join_natural([f"{d['medication'].name} at {d['time_str']}" for d in today_doses[:3]], "en")
+            spoken_items_te = _join_natural([f"{d['medication'].name} {d['time_str']} కు" for d in today_doses[:3]], "te")
+            spoken_items_hi = _join_natural([f"{d['medication'].name} {d['time_str']} पर" for d in today_doses[:3]], "hi")
+            more_en = f", plus {total - 3} more later" if total > 3 else ""
+            more_te = f", ఇంకా {total - 3} మందులు ఉన్నాయి" if total > 3 else ""
+            more_hi = f", और {total - 3} और दवाइयाँ हैं" if total > 3 else ""
+            next_spoken_en = f"Your next one is {next_item['medication'].name} at {next_item['time_str']}." if next_item else "Everything for today is all done."
+            next_spoken_te = f"తర్వాత {next_item['medication'].name} {next_item['time_str']} కు తీసుకోవాలి." if next_item else "ఈరోజు మందులన్నీ పూర్తయ్యాయి."
+            next_spoken_hi = f"आपकी अगली दवाई {next_item['medication'].name} {next_item['time_str']} पर है।" if next_item else "आज की सभी दवाइयाँ पूरी हो चुकी हैं।"
+            spoken_reply = _localize(
+                f"You have {total} medicines scheduled today, and {taken_cnt} already taken. That includes {spoken_items_en}{more_en}. {next_spoken_en}",
+                f"ఈరోజు మీకు {total} మందులు ఉన్నాయి, వాటిలో {taken_cnt} తీసుకున్నారు. {spoken_items_te}{more_te}. {next_spoken_te}",
+                f"आज आपकी {total} दवाइयाँ निर्धारित हैं, जिनमें से {taken_cnt} आप ले चुके हैं। इनमें {spoken_items_hi}{more_hi} शामिल हैं। {next_spoken_hi}",
                 lang,
             )
 
@@ -460,11 +596,25 @@ def process_voice_interaction(
                     f"हाँ, सुबह की सभी दवाइयाँ ({', '.join(taken_m)}) ली जा चुकी हैं।",
                     lang,
                 )
+                spoken_reply = _localize(
+                    f"Yes, you have already taken all your morning medicines, {_join_natural(taken_m, 'en')}.",
+                    f"అవును, ఉదయం మందులన్నీ {_join_natural(taken_m, 'te')} తీసుకున్నట్లు నమోదైంది.",
+                    f"हाँ, आपने सुबह की सभी दवाइयाँ {_join_natural(taken_m, 'hi')} ले ली हैं।",
+                    lang,
+                )
             else:
                 reply = _localize(
                     f"Morning taken: {', '.join(taken_m) or 'none'}. Still awaiting confirmation: {', '.join(pending_m)}.",
                     f"ఉదయం తీసుకున్నవి: {', '.join(taken_m) or 'లేవు'}. ఇంకా తీసుకోవాల్సినవి: {', '.join(pending_m)}.",
                     f"सुबह ली गई: {', '.join(taken_m) or 'कोई नहीं'}। अभी बाकी: {', '.join(pending_m)}।",
+                    lang,
+                )
+                pending_spoken = _join_natural([f"{d['medication'].name} at {d['time_str']}" for d in morning if d["status"] != "taken"], "en")
+                taken_part = f"You already took {_join_natural(taken_m, 'en')}, and " if taken_m else ""
+                spoken_reply = _localize(
+                    f"{taken_part}you still have {pending_spoken} waiting for confirmation this morning.",
+                    f"ఉదయం ఇంకా {', '.join(pending_m)} తీసుకోవాల్సి ఉంది.",
+                    f"सुबह की {', '.join(pending_m)} अभी बाकी है।",
                     lang,
                 )
 
@@ -475,6 +625,12 @@ def process_voice_interaction(
                 "You have no remaining doses scheduled for today.",
                 "ఈరోజు మిగిలిన మందులు ఏవీ లేవు.",
                 "आज के लिए कोई और दवाई बाकी नहीं है।",
+                lang,
+            )
+            spoken_reply = _localize(
+                "You have no more medicines left for today. You are all caught up.",
+                "ఈరోజుకు ఇక ఏ మందులూ మిగల్లేదు. అన్నీ పూర్తయ్యాయి.",
+                "आज के लिए आपकी कोई और दवाई बाकी नहीं है।",
                 lang,
             )
         else:
@@ -524,6 +680,12 @@ def process_voice_interaction(
                 f"कम स्टॉक वाली दवाइयाँ: {joined}। कृपया जल्द रिफिल कराएँ।",
                 lang,
             )
+            spoken_reply = _localize(
+                f"Heads up, {joined} running low. It would be a good idea to plan a refill soon.",
+                f"గమనిక, {joined} తక్కువగా ఉన్నాయి. త్వరలో రీఫిల్ చేయించుకోండి.",
+                f"ध्यान दें, {joined} कम हो रही हैं। जल्द ही रिफिल करा लें।",
+                lang,
+            )
 
     elif intent == "history_summary":
         since_7 = now - timedelta(days=7)
@@ -534,6 +696,12 @@ def process_voice_interaction(
             f"Over the last 7 days, your adherence is {rate_str} ({adh['taken']} taken, {adh['missed']} missed).",
             f"గత 7 రోజుల్లో మీరు {adh['taken']} మందులు తీసుకున్నారు, {adh['missed']} మిస్ అయ్యాయి (అనుసరణ {rate_str}).",
             f"पिछले 7 दिनों में आपने {adh['taken']} दवाइयाँ लीं और {adh['missed']} छूट गईं (पालन दर {rate_str})।",
+            lang,
+        )
+        spoken_reply = _localize(
+            f"Over the past week, you took {adh['taken']} doses and missed {adh['missed']}, so your adherence is {rate_str}.",
+            f"గత ఏడు రోజుల్లో మీరు {adh['taken']} మందులు తీసుకున్నారు, {adh['missed']} మిస్ అయ్యాయి.",
+            f"पिछले सात दिनों में आपने {adh['taken']} दवाइयाँ लीं और {adh['missed']} छूट गईं।",
             lang,
         )
 
@@ -550,6 +718,24 @@ def process_voice_interaction(
             te_parts = [f"{d['medication'].name} {d['medication'].dosage} {d['time_str']} కు ({TELUGU_FOOD.get(d['medication'].food_instructions, 'ఎప్పుడైనా')})" for d in today_doses]
             hi_parts = [f"{d['medication'].name} {d['medication'].dosage} {d['time_str']} पर ({HINDI_FOOD.get(d['medication'].food_instructions, 'किसी भी समय')})" for d in today_doses]
             reply = _localize("; ".join(en_parts), "; ".join(te_parts), "; ".join(hi_parts), lang)
+            spoken_en = _join_natural(
+                [f"{d['medication'].name} {d['medication'].dosage} at {d['time_str']}, {EN_FOOD.get(d['medication'].food_instructions, 'any time')}" for d in today_doses],
+                "en",
+            )
+            spoken_te = _join_natural(
+                [f"{d['medication'].name} {d['medication'].dosage} {d['time_str']} కు {TELUGU_FOOD.get(d['medication'].food_instructions, 'ఎప్పుడైనా')}" for d in today_doses],
+                "te",
+            )
+            spoken_hi = _join_natural(
+                [f"{d['medication'].name} {d['medication'].dosage} {d['time_str']} पर {HINDI_FOOD.get(d['medication'].food_instructions, 'किसी भी समय')}" for d in today_doses],
+                "hi",
+            )
+            spoken_reply = _localize(
+                f"Here are your instructions for today. Take {spoken_en}.",
+                f"ఈరోజు మీ మందుల సూచనలు ఇవిగో: {spoken_te}.",
+                f"आज के लिए आपके दवाई निर्देश ये हैं: {spoken_hi}।",
+                lang,
+            )
 
     elif intent == "remind_evening":
         evening = [d for d in today_doses if d["hour"] >= 17]
@@ -610,7 +796,11 @@ def process_voice_interaction(
         ctx = build_patient_context(db, patient.id)
         lang_name = LANGUAGE_BY_CODE.get(lang, {"name": "English"})["name"]
         system_prompt = (
-            f"You are PillSync Companion. Answer concisely in {lang_name} using ONLY the verified patient records below. "
+            f"You are PillSync Companion, a warm, empathetic healthcare voice assistant. "
+            f"Reply in {lang_name} using ONLY the verified patient records below. "
+            "Write in natural, calm, human spoken conversation (1 to 3 short sentences). "
+            "Do NOT use markdown, asterisks, bullet points, hashtags, emojis, brackets, or robotic labels, "
+            "and do NOT recite every field verbatim unless specifically asked — summarize naturally like a helpful person. "
             "Keep medicine names and dosages accurate. Never prescribe, diagnose, or advise doubling doses.\n\n"
             f"PATIENT RECORDS:\n{ctx}"
         )
@@ -657,13 +847,14 @@ def process_voice_interaction(
     db.add(vi)
     db.commit()
 
-    tts_res = synthesize_speech_bhashini(reply, lang)
+    spoken_text = _humanize_spoken_text(spoken_reply or reply, lang)
+    tts_res = synthesize_speech_bhashini(spoken_text, lang)
     return VoiceInteractResponse(
         reply=reply,
         language=lang,
         recognized_intent=intent,
         interaction_status=interaction_status,
-        spoken_text=reply,
+        spoken_text=spoken_text,
         audio_base64=tts_res.get("audio_base64"),
         tts_provider=tts_res.get("provider", "browser_fallback"),
         action_result=action_result,

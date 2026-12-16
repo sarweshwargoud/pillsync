@@ -130,6 +130,7 @@ export function VoiceCompanionPanel({ compact = false }) {
         id: crypto.randomUUID(),
         role: "assistant",
         content: res.reply,
+        spokenText: res.spoken_text || res.reply,
         intent: res.recognized_intent,
         language: res.language,
         action: res.action_result,
@@ -355,7 +356,7 @@ export function VoiceCompanionPanel({ compact = false }) {
                 {m.role === "assistant" && !m.isError && (
                   <button
                     type="button"
-                    onClick={() => speak(m.content, { language: m.language, audioBase64: m.audioBase64 })}
+                    onClick={() => speak(m.spokenText || m.content, { language: m.language, audioBase64: m.audioBase64 })}
                     className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
                   >
                     <Volume2 className="size-3.5" /> Read aloud

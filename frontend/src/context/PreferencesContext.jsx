@@ -3,6 +3,7 @@ import { useAuth } from "@/context/AuthContext";
 import { patientService } from "@/services/patientService";
 import { getLanguageMeta, LANGUAGES } from "@/i18n/languages";
 import { translate } from "@/i18n/translations";
+import { pickNaturalVoice, splitSpeechChunks, toNaturalSpeech } from "@/utils/speechText";
 
 const STORAGE_KEY = "pillsync_accessibility_prefs";
 
@@ -34,6 +35,8 @@ export function PreferencesProvider({ children }) {
   const [prefs, setPrefs] = useState(loadLocalPrefs);
   const [speaking, setSpeaking] = useState(false);
   const audioRef = useRef(null);
+  const speechSeqRef = useRef(0);
+  const speechTimerRef = useRef(null);
 
   const isPatient = Boolean(user?.roles?.includes("patient"));
 
@@ -60,6 +63,23 @@ export function PreferencesProvider({ children }) {
       root.classList.remove("senior-mode");
     }
   }, [prefs.font_size, prefs.contrast_preference, prefs.preferred_language, prefs.senior_mode_enabled]);
+
+  // Warm up browser speech synthesis voices list asynchronously (needed in Chromium)
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return undefined;
+    const warm = () => {
+      try {
+        window.speechSynthesis.getVoices?.();
+      } catch {
+        // ignore
+      }
+    };
+    warm();
+    window.speechSynthesis.addEventListener?.("voiceschanged", warm);
+    return () => {
+      window.speechSynthesis.removeEventListener?.("voiceschanged", warm);
+    };
+  }, []);
 
   const updatePreferences = useCallback(
     async (patch) => {
@@ -96,6 +116,11 @@ export function PreferencesProvider({ children }) {
   );
 
   const stopSpeaking = useCallback(() => {
+    speechSeqRef.current += 1;
+    if (speechTimerRef.current) {
+      clearTimeout(speechTimerRef.current);
+      speechTimerRef.current = null;
+    }
     if (audioRef.current) {
       try {
         audioRef.current.pause();
@@ -119,6 +144,7 @@ export function PreferencesProvider({ children }) {
     (text, { language, audioBase64 } = {}) => {
       const langCode = language || prefs.preferred_language || "en";
       stopSpeaking();
+      const seq = speechSeqRef.current;
       if (!text && !audioBase64) return false;
 
       if (audioBase64) {
@@ -126,8 +152,12 @@ export function PreferencesProvider({ children }) {
           const audio = new Audio(`data:audio/wav;base64,${audioBase64}`);
           audioRef.current = audio;
           setSpeaking(true);
-          audio.onended = () => setSpeaking(false);
-          audio.onerror = () => setSpeaking(false);
+          audio.onended = () => {
+            if (speechSeqRef.current === seq) setSpeaking(false);
+          };
+          audio.onerror = () => {
+            if (speechSeqRef.current === seq) setSpeaking(false);
+          };
           void audio.play();
           return true;
         } catch {
@@ -137,18 +167,47 @@ export function PreferencesProvider({ children }) {
 
       if (typeof window !== "undefined" && "speechSynthesis" in window && text) {
         try {
-          const utter = new SpeechSynthesisUtterance(text);
+          const cleaned = toNaturalSpeech(text, langCode);
+          const chunks = splitSpeechChunks(cleaned);
+          if (chunks.length === 0) return false;
+
           const meta = getLanguageMeta(langCode);
-          utter.lang = meta.bcp47;
-          utter.rate = prefs.senior_mode_enabled ? 0.92 : 1.0;
           const voices = window.speechSynthesis.getVoices?.() || [];
-          const match = voices.find((v) => v.lang?.toLowerCase().startsWith(langCode));
-          if (match) utter.voice = match;
-          utter.onstart = () => setSpeaking(true);
-          utter.onend = () => setSpeaking(false);
-          utter.onerror = () => setSpeaking(false);
+          const naturalVoice = pickNaturalVoice(voices, langCode);
+          const baseRate = prefs.senior_mode_enabled ? 0.9 : 0.97;
+          const basePitch = 1.03;
+
           setSpeaking(true);
-          window.speechSynthesis.speak(utter);
+
+          const speakChunk = (index) => {
+            if (speechSeqRef.current !== seq) return;
+            if (index >= chunks.length) {
+              setSpeaking(false);
+              return;
+            }
+            const utter = new SpeechSynthesisUtterance(chunks[index]);
+            utter.lang = naturalVoice?.lang || meta.bcp47;
+            if (naturalVoice) utter.voice = naturalVoice;
+            utter.rate = baseRate;
+            utter.pitch = basePitch;
+            utter.onstart = () => {
+              if (speechSeqRef.current === seq) setSpeaking(true);
+            };
+            utter.onend = () => {
+              if (speechSeqRef.current !== seq) return;
+              if (index + 1 < chunks.length) {
+                speechTimerRef.current = setTimeout(() => speakChunk(index + 1), 140);
+              } else {
+                setSpeaking(false);
+              }
+            };
+            utter.onerror = () => {
+              if (speechSeqRef.current === seq) setSpeaking(false);
+            };
+            window.speechSynthesis.speak(utter);
+          };
+
+          speakChunk(0);
           return true;
         } catch {
           setSpeaking(false);
