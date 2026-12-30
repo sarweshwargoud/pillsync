@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     WHATSAPP_ACCESS_TOKEN: str = ""
     WHATSAPP_PHONE_NUMBER_ID: str = ""
 
+    # Optional server-side voice playback
+    ELEVENLABS_API_KEY: str = ""
+    ELEVENLABS_VOICE_ID: str = "JBFqnCBsd6RMkjVDRZzb"
+    ELEVENLABS_MODEL: str = "eleven_v3"
+
     # Indian language speech & translation (BHASHINI)
     BHASHINI_USER_ID: str = ""
     BHASHINI_API_KEY: str = ""
@@ -151,6 +156,15 @@ class Settings(BaseSettings):
     @property
     def bhashini_configured(self) -> bool:
         return bool(self.BHASHINI_USER_ID and self.BHASHINI_API_KEY)
+
+    @property
+    def supabase_auth_enabled(self) -> bool:
+        # Never silently use local passwords on a production deployment.
+        return self.is_production or (not self.is_sqlite and bool(self.SUPABASE_URL))
+
+    @property
+    def supabase_auth_configured(self) -> bool:
+        return bool(self.supabase_configured and self.SUPABASE_PUBLISHABLE_KEY)
 
     @property
     def supabase_configured(self) -> bool:

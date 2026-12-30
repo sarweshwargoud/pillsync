@@ -9,9 +9,11 @@ import { PasswordInput } from "@/components/auth/PasswordInput";
 import { authService } from "@/services/authService";
 import { extractErrorMessage } from "@/services/api";
 
+import { clearRecoveryToken, getRecoveryToken } from "@/services/authCallback";
+
 export function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
-  const token = searchParams.get("token");
+  const token = getRecoveryToken() || searchParams.get("token");
   const navigate = useNavigate();
   const [pw, setPw] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -32,6 +34,7 @@ export function ResetPasswordPage() {
     setError(null);
     try {
       await authService.resetPassword(token, pw);
+      clearRecoveryToken();
       toast.success("Password updated. Please sign in with your new password.");
       navigate("/login", { replace: true });
     } catch (err) {

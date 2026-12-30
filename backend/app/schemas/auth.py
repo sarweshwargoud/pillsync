@@ -13,7 +13,12 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     role: SignupRole = "patient"
+    management_preference: Literal["independent", "caregiver_assisted", "both"] = "independent"
     timezone: str = "UTC"
+
+
+class VerificationPending(BaseModel):
+    verification_required: Literal[True] = True
 
 
 class LoginRequest(BaseModel):
@@ -33,6 +38,11 @@ class DemoRequest(BaseModel):
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
+
+
+class ResendRequest(BaseModel):
+    email: EmailStr
+    role: AppRole
 
 
 class ResetPasswordRequest(BaseModel):

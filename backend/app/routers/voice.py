@@ -9,9 +9,10 @@ from app.models.user import Profile
 from app.schemas.enhancements import VoiceInteractRequest, VoiceInteractResponse, VoiceInteractionSchema
 from app.services.language_service import (
     get_language_service_status,
-    synthesize_speech_bhashini,
+    synthesize_reply,
     transcribe_audio_bhashini,
 )
+from app.services.chat_history import history_path, save_turn
 from app.services.voice_service import process_voice_interaction
 
 router = APIRouter(tags=["Voice & Languages"])
@@ -23,6 +24,7 @@ class AsrRequest(BaseModel):
 
 
 class TtsRequest(BaseModel):
+    elevenlabs: bool = False
     text: str = Field(min_length=1, max_length=2000)
     language: str = "en"
 
@@ -45,7 +47,7 @@ def voice_tts(
     payload: TtsRequest,
     _current_user: Profile = Depends(require_roles("patient", "caregiver")),
 ):
-    return synthesize_speech_bhashini(payload.text, payload.language)
+    return synthesize_reply(payload.text, payload.language, elevenlabs=payload.elevenlabs)
 
 
 @router.post("/voice/interact", response_model=VoiceInteractResponse)
@@ -54,15 +56,20 @@ def voice_interact(
     current_user: Profile = Depends(require_roles("patient")),
     db: Session = Depends(get_db),
 ):
-    return process_voice_interaction(
+    path = history_path(db, current_user, "patient")
+    result = process_voice_interaction(
         db,
         patient=current_user,
         transcript=payload.transcript,
+        previous_questions=payload.previous_questions,
         language=payload.language,
         confirm_action=payload.confirm_action,
         target_medication_id=payload.target_medication_id,
         target_scheduled_for=payload.target_scheduled_for,
     )
+    result.chat_saved = save_turn(db, current_user, path, payload.chat_id, payload.transcript,
+                                  result.model_dump(), result.language)
+    return result
 
 
 @router.get("/voice/history", response_model=list[VoiceInteractionSchema])

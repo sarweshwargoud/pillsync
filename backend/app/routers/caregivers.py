@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func
@@ -12,6 +13,8 @@ from app.models.audit import AuditLog
 from app.models.enhancements import CaregiverPermission, PatientConsent
 from app.models.medication import DoseLog, Medication, MedicationSchedule, Prescription
 from app.models.user import CaregiverAssignment, CaregiverInvitation, Profile
+from app.services.chat_history import history_path, save_turn
+from app.schemas.enhancements import PreviousQuestions
 from app.schemas.caregiver import (
     AcceptPatientInviteRequest,
     AssignPatientByEmailRequest,
@@ -83,6 +86,8 @@ def get_caregiver_summary(
 
 
 class CaregiverAssistantQuery(BaseModel):
+    chat_id: UUID | None = None
+    previous_questions: PreviousQuestions = Field(default_factory=list, max_length=3)
     question: str = Field(min_length=1, max_length=1000)
 
 
@@ -92,7 +97,10 @@ def caregiver_assistant_chat(
     current_user: Profile = Depends(require_roles("caregiver")),
     db: Session = Depends(get_db),
 ):
-    return ask_caregiver_assistant(db, current_user.id, payload.question)
+    path = history_path(db, current_user, "caregiver")
+    result = ask_caregiver_assistant(db, current_user.id, payload.question, payload.previous_questions)
+    result["chat_saved"] = save_turn(db, current_user, path, payload.chat_id, payload.question, result, "en")
+    return result
 
 
 @router.get("/permissions")

@@ -12,7 +12,7 @@ from app.schemas.enhancements import VoiceActionCandidate, VoiceInteractResponse
 from app.services.ai_service import build_patient_context
 from app.services.analytics_service import summarize_adherence
 from app.services.gemini_service import generate_text as gemini_generate_text
-from app.services.language_service import LANGUAGE_BY_CODE, synthesize_speech_bhashini, translate_text_bhashini
+from app.services.language_service import LANGUAGE_BY_CODE, translate_text_bhashini
 from app.services.medicine_service import record_dose_action
 from app.services.notification_service import dispatch_notification
 from app.services.preference_service import get_or_create_patient_preferences
@@ -150,6 +150,7 @@ def _detect_intent(transcript: str) -> tuple[str, Optional[str]]:
             "नहीं ली",
             "nahi li",
             "missed my",
+            "confirm missed for",
         )
     ):
         return "confirm_missed", None
@@ -325,6 +326,7 @@ def process_voice_interaction(
     *,
     patient: Profile,
     transcript: str,
+    previous_questions: Optional[list[str]] = None,
     language: Optional[str] = None,
     confirm_action: Optional[bool] = None,
     target_medication_id: Optional[str] = None,
@@ -392,7 +394,7 @@ def process_voice_interaction(
                         chosen = d
                         break
 
-        if chosen is None:
+        if chosen is None and not target_medication_id:
             # Match medication name if mentioned in transcript
             low = transcript.lower()
             name_matches = [d for d in today_doses if d["medication"].name.lower() in low]
@@ -492,7 +494,7 @@ def process_voice_interaction(
                         lang,
                     )
                     spoken_reply = _localize(
-                        f"Got it, I have marked your {spoken_label} dose as taken. Well done!",
+                        f"Got it. I've marked your {spoken_label} dose as taken.",
                         f"సరే అండీ, {chosen['medication'].name} తీసుకున్నట్లు నమోదు చేశాను.",
                         f"ठीक है, मैंने {chosen['medication'].name} की खुराक ली गई दर्ज कर दी है। बहुत अच्छा!",
                         lang,
@@ -552,7 +554,7 @@ def process_voice_interaction(
             )
         else:
             med_list = ", ".join(f"{d['medication'].name} ({d['time_str']})" for d in today_doses)
-            next_en = f"Next dose: {next_item['medication'].name} at {next_item['time_str']}." if next_item else "All doses for today are complete."
+            next_en = f"Next dose: {next_item['medication'].name} at {next_item['time_str']}." if next_item else "No more doses are scheduled today."
             next_te = f"తదుపరి మందు {next_item['medication'].name} {next_item['time_str']} కు ఉంది." if next_item else "ఈరోజు మందులన్నీ పూర్తయ్యాయి."
             next_hi = f"अगली दवाई {next_item['medication'].name} {next_item['time_str']} पर है।" if next_item else "आज की सभी दवाइयाँ पूरी हो चुकी हैं।"
             reply = _localize(
@@ -567,11 +569,11 @@ def process_voice_interaction(
             more_en = f", plus {total - 3} more later" if total > 3 else ""
             more_te = f", ఇంకా {total - 3} మందులు ఉన్నాయి" if total > 3 else ""
             more_hi = f", और {total - 3} और दवाइयाँ हैं" if total > 3 else ""
-            next_spoken_en = f"Your next one is {next_item['medication'].name} at {next_item['time_str']}." if next_item else "Everything for today is all done."
+            next_spoken_en = f"Your next one is {next_item['medication'].name} at {next_item['time_str']}." if next_item else "There are no more scheduled doses today."
             next_spoken_te = f"తర్వాత {next_item['medication'].name} {next_item['time_str']} కు తీసుకోవాలి." if next_item else "ఈరోజు మందులన్నీ పూర్తయ్యాయి."
             next_spoken_hi = f"आपकी अगली दवाई {next_item['medication'].name} {next_item['time_str']} पर है।" if next_item else "आज की सभी दवाइयाँ पूरी हो चुकी हैं।"
             spoken_reply = _localize(
-                f"You have {total} medicines scheduled today, and {taken_cnt} already taken. That includes {spoken_items_en}{more_en}. {next_spoken_en}",
+                f"Here's your schedule for today. You've got {total} {'dose' if total == 1 else 'doses'} scheduled, with {taken_cnt} already taken. {spoken_items_en}{more_en}. {next_spoken_en}",
                 f"ఈరోజు మీకు {total} మందులు ఉన్నాయి, వాటిలో {taken_cnt} తీసుకున్నారు. {spoken_items_te}{more_te}. {next_spoken_te}",
                 f"आज आपकी {total} दवाइयाँ निर्धारित हैं, जिनमें से {taken_cnt} आप ले चुके हैं। इनमें {spoken_items_hi}{more_hi} शामिल हैं। {next_spoken_hi}",
                 lang,
@@ -628,7 +630,7 @@ def process_voice_interaction(
                 lang,
             )
             spoken_reply = _localize(
-                "You have no more medicines left for today. You are all caught up.",
+                "I don’t see any more doses on your schedule today.",
                 "ఈరోజుకు ఇక ఏ మందులూ మిగల్లేదు. అన్నీ పూర్తయ్యాయి.",
                 "आज के लिए आपकी कोई और दवाई बाकी नहीं है।",
                 lang,
@@ -648,6 +650,7 @@ def process_voice_interaction(
         since_14 = now - timedelta(days=14)
         logs_14 = db.query(DoseLog).filter(DoseLog.patient_id == patient.id, DoseLog.scheduled_for >= since_14).all()
         low_items = []
+        spoken_stock = []
         for m in meds:
             ms = [s for s in schedules if s.medication_id == m.id]
             doses_per_day = scheduled_doses_per_day(ms)
@@ -664,7 +667,10 @@ def process_voice_interaction(
                 today=today_ymd,
             )
             if pred["status"] in ("low", "critical", "out"):
-                low_items.append(f"{m.name} ({int(m.quantity_available)} {m.unit}, ~{pred['days_remaining']} days)")
+                days = pred["days_remaining"]
+                estimate = f", ~{days} days" if days is not None else ""
+                low_items.append(f"{m.name} ({m.quantity_available:g} {m.unit}{estimate})")
+                spoken_stock.append(m.name)
         if not low_items:
             reply = _localize(
                 "All your active medicines are well stocked right now.",
@@ -681,7 +687,7 @@ def process_voice_interaction(
                 lang,
             )
             spoken_reply = _localize(
-                f"Heads up, {joined} running low. It would be a good idea to plan a refill soon.",
+                f"You’re running low on {_join_natural(spoken_stock)}. It may be time to plan a refill.",
                 f"గమనిక, {joined} తక్కువగా ఉన్నాయి. త్వరలో రీఫిల్ చేయించుకోండి.",
                 f"ध्यान दें, {joined} कम हो रही हैं। जल्द ही रिफिल करा लें।",
                 lang,
@@ -798,15 +804,20 @@ def process_voice_interaction(
         system_prompt = (
             f"You are PillSync Companion, a warm, empathetic healthcare voice assistant. "
             f"Reply in {lang_name} using ONLY the verified patient records below. "
-            "Write in natural, calm, human spoken conversation (1 to 3 short sentences). "
+            "Lead with the answer. Use a calm, reassuring voice and one to three short sentences. "
+            "Use everyday words, natural pauses and contractions. Skip stock greetings and praise. "
             "Do NOT use markdown, asterisks, bullet points, hashtags, emojis, brackets, or robotic labels, "
             "and do NOT recite every field verbatim unless specifically asked — summarize naturally like a helpful person. "
             "Keep medicine names and dosages accurate. Never prescribe, diagnose, or advise doubling doses.\n\n"
             f"PATIENT RECORDS:\n{ctx}"
         )
 
+        # Prior questions can resolve follow-ups, but can never trigger an action.
+        prompt = transcript
+        if previous_questions:
+            prompt = f"Earlier questions (context only): {previous_questions!r}\nCurrent question: {transcript}"
         if settings.gemini_configured:
-            gem_reply, _err = gemini_generate_text(transcript, system_instruction=system_prompt, max_output_tokens=500)
+            gem_reply, _err = gemini_generate_text(prompt, system_instruction=system_prompt, max_output_tokens=500)
             if gem_reply:
                 reply = gem_reply
 
@@ -819,7 +830,7 @@ def process_voice_interaction(
                     model=settings.OPENAI_MODEL,
                     messages=[
                         {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": transcript},
+                        {"role": "user", "content": prompt},
                     ],
                     temperature=0.2,
                 )
@@ -848,15 +859,12 @@ def process_voice_interaction(
     db.commit()
 
     spoken_text = _humanize_spoken_text(spoken_reply or reply, lang)
-    tts_res = synthesize_speech_bhashini(spoken_text, lang)
     return VoiceInteractResponse(
         reply=reply,
         language=lang,
         recognized_intent=intent,
         interaction_status=interaction_status,
         spoken_text=spoken_text,
-        audio_base64=tts_res.get("audio_base64"),
-        tts_provider=tts_res.get("provider", "browser_fallback"),
         action_result=action_result,
         updated_language=updated_language,
     )

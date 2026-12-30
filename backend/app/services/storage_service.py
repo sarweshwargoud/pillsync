@@ -75,13 +75,13 @@ def save_upload(rel_path: str, contents: bytes, content_type: str = "application
     dest.write_bytes(contents)
 
 
-def read_upload(rel_path: str) -> Optional[bytes]:
+def read_upload(rel_path: str, *, strict: bool = False) -> Optional[bytes]:
     """Fetch upload bytes from local cache or Supabase Storage."""
     try:
         target = _upload_target(rel_path)
     except ValueError:
         return None
-    if target.exists():
+    if not settings.supabase_configured and target.exists():
         return target.read_bytes()
 
     if settings.supabase_configured:
@@ -96,7 +96,14 @@ def read_upload(rel_path: str) -> Optional[bytes]:
                 )
                 if res.status_code == 200:
                     return res.content
+                if strict:
+                    # Supabase may return HTTP 400 with an object-level 404.
+                    if res.status_code == 404 or (res.status_code == 400 and str(res.json().get("statusCode")) == "404"):
+                        return None
+                    raise RuntimeError("Private storage unavailable")
         except Exception as exc:
+            if strict:
+                raise
             logger.warning("Supabase Storage read error for %s: %s", rel_path, exc)
     return None
 

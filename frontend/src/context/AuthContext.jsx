@@ -63,8 +63,9 @@ export function AuthProvider({ children }) {
     return res.user;
   }, []);
 
-  const signUp = useCallback(async ({ full_name, email, password, role, timezone }) => {
-    const res = await authService.register({ full_name, email: email.trim(), password, role, timezone });
+  const signUp = useCallback(async ({ full_name, email, password, role, timezone, management_preference }) => {
+    const res = await authService.register({ full_name, email: email.trim(), password, role, timezone, management_preference });
+    if (res.verification_required) return null;
     setTokens(res.access_token, res.refresh_token);
     setRememberMe(true);
     setUser(res.user);

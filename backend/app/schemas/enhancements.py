@@ -1,5 +1,6 @@
 from datetime import datetime
-from typing import Any, Literal, Optional
+from uuid import UUID
+from typing import Annotated, Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -38,7 +39,12 @@ class PatientPreferencesUpdate(BaseModel):
     escalation_enabled: Optional[bool] = None
 
 
+PreviousQuestions = list[Annotated[str, Field(min_length=1, max_length=2000)]]
+
+
 class VoiceInteractRequest(BaseModel):
+    previous_questions: PreviousQuestions = Field(default_factory=list, max_length=3)
+    chat_id: Optional[UUID] = None
     transcript: str = Field(min_length=1, max_length=2000)
     language: str = Field(default="en", max_length=16)
     confirm_action: Optional[bool] = None
@@ -60,6 +66,7 @@ class VoiceActionCandidate(BaseModel):
 
 
 class VoiceInteractResponse(BaseModel):
+    chat_saved: Optional[bool] = None
     reply: str
     language: str
     recognized_intent: str

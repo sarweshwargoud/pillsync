@@ -1,5 +1,5 @@
 import { useAuth } from "@/context/AuthContext";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AuthLayout } from "@/layouts/AuthLayout";
@@ -10,18 +10,25 @@ const ROLES = ["patient", "caregiver", "admin"];
 
 export function LoginChooserPage() {
   const { authOptions } = useAuth();
+  const [params] = useSearchParams();
+  const verification = params.get("verification");
   return (
     <AuthLayout>
       <h1 className="text-3xl font-bold tracking-tight">Welcome to PillSync</h1>
       <p className="mt-2 text-muted-foreground">Choose how you'd like to sign in.</p>
 
+      {verification && (
+        <p role="status" className="mt-4 rounded-xl bg-primary-soft p-4 text-sm text-primary">
+          {verification === "confirmed" ? "Email verified. Sign in to continue." : "This link expired. Choose your role to request another."}
+        </p>
+      )}
       <div className="mt-8 grid gap-3">
         {ROLES.map((role) => {
           const c = ROLE_CARD[role];
           return (
             <Link
               key={role}
-              to={`/login/${role}`}
+              to={`/login/${role}${verification === "expired" ? "?verification=expired" : ""}`}
               className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 rounded-2xl border bg-card p-5 shadow-card transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-elevated"
             >
               <span className={`grid size-12 place-items-center rounded-xl ${c.tone}`}>

@@ -141,7 +141,7 @@ export function PreferencesProvider({ children }) {
   }, []);
 
   const speak = useCallback(
-    (text, { language, audioBase64 } = {}) => {
+    (text, { language, audioBase64, mimeType = "audio/wav", onPlaybackError } = {}) => {
       const langCode = language || prefs.preferred_language || "en";
       stopSpeaking();
       const seq = speechSeqRef.current;
@@ -149,16 +149,20 @@ export function PreferencesProvider({ children }) {
 
       if (audioBase64) {
         try {
-          const audio = new Audio(`data:audio/wav;base64,${audioBase64}`);
+          const audio = new Audio(`data:${mimeType};base64,${audioBase64}`);
           audioRef.current = audio;
           setSpeaking(true);
           audio.onended = () => {
             if (speechSeqRef.current === seq) setSpeaking(false);
           };
-          audio.onerror = () => {
-            if (speechSeqRef.current === seq) setSpeaking(false);
+          const failed = () => {
+            if (speechSeqRef.current !== seq || audioRef.current !== audio) return;
+            audioRef.current = null;
+            setSpeaking(false);
+            onPlaybackError?.();
           };
-          void audio.play();
+          audio.onerror = failed;
+          void audio.play().catch(failed);
           return true;
         } catch {
           setSpeaking(false);
@@ -202,7 +206,10 @@ export function PreferencesProvider({ children }) {
               }
             };
             utter.onerror = () => {
-              if (speechSeqRef.current === seq) setSpeaking(false);
+              if (speechSeqRef.current === seq) {
+                setSpeaking(false);
+                onPlaybackError?.();
+              }
             };
             window.speechSynthesis.speak(utter);
           };

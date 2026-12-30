@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.services import supabase_auth
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token")
 oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="/api/auth/token", auto_error=False)
@@ -40,7 +41,7 @@ def create_access_token(subject: str, role: str, extra: Optional[dict[str, Any]]
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
-def create_refresh_token(subject: str, role: str, remember: bool = True) -> str:
+def create_refresh_token(subject: str, role: str, session_id: str, remember: bool = True) -> str:
     now = datetime.now(timezone.utc)
     days = settings.REMEMBER_REFRESH_TOKEN_EXPIRE_DAYS if remember else settings.REFRESH_TOKEN_EXPIRE_DAYS
     expire = now + timedelta(days=days)
@@ -48,6 +49,7 @@ def create_refresh_token(subject: str, role: str, remember: bool = True) -> str:
         "sub": subject,
         "role": role,
         "type": "refresh",
+        "sid": session_id,
         "remember": remember,
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
@@ -140,13 +142,31 @@ def decode_token(token: str, expected_type: Optional[str] = None) -> dict[str, A
     return payload
 
 
+def require_live_session(db: Session, payload: dict[str, Any]) -> str:
+    """Every refresh belongs to the original login, so sign-out revokes both tokens."""
+    from app.models.audit import AuditLog
+
+    sid = payload.get("sid")
+    if not sid or db.query(AuditLog.id).filter_by(
+        actor_id=payload["sub"], action="logout", target_type="session", target_id=sid,
+    ).first():
+        raise HTTPException(status_code=401, detail="Session ended. Please sign in again.")
+    return sid
+
+
+def access_session(token: str = Depends(oauth2_scheme)):
+    if supabase_auth.is_provider_token(token):
+        return supabase_auth.verified_session(token)
+    return decode_token(token, expected_type="access")
+
+
 def get_current_user(
-    token: str = Depends(oauth2_scheme),
+    payload: dict = Depends(access_session),
     db: Session = Depends(get_db),
 ):
     from app.models.user import Profile
 
-    payload = decode_token(token, expected_type="access")
+    require_live_session(db, payload)
     user_id = str(payload["sub"])
     user = db.get(Profile, user_id)
     if not user:
@@ -155,6 +175,10 @@ def get_current_user(
             detail="User not found",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if "email" in payload and (
+        user.email.lower() != payload["email"] or user.password_hash != supabase_auth.PROVIDER_PASSWORD
+    ):
+        raise HTTPException(401, "Please sign in through PillSync.")
     if user.is_demo and not settings.demo_enabled:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Demo access is disabled.")
     if not user.is_active:

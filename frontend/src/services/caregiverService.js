@@ -25,8 +25,8 @@ export const caregiverService = {
     const { data } = await api.get("/caregivers/summary");
     return data;
   },
-  async askAssistant(question) {
-    const { data } = await api.post("/caregivers/assistant", { question });
+  async askAssistant(question, chatId, previousQuestions) {
+    const { data } = await api.post("/caregivers/assistant", { question, chat_id: chatId, previous_questions: previousQuestions });
     return data;
   },
   async listPermissions() {

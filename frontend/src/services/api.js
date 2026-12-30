@@ -97,7 +97,7 @@ api.interceptors.response.use(
   async (error) => {
     const original = error.config;
     const status = error?.response?.status;
-    const isAuthPath = original?.url?.includes("/auth/login") || original?.url?.includes("/auth/register") || original?.url?.includes("/auth/refresh");
+    const isAuthPath = /^\/auth\/(login|register|refresh|reset-password|change-password|google\/exchange)$/.test(original?.url || "");
 
     if (status === 401 && original && !original._retry && !isAuthPath) {
       original._retry = true;
@@ -108,6 +108,8 @@ api.interceptors.response.use(
             refreshPromise = axios
               .post(`${API_BASE_URL}/auth/refresh`, { refresh_token: rt })
               .then((res) => {
+                // A sign-out or a new login may have occurred during the request.
+                if (getRefreshToken() !== rt) throw new Error("Session changed");
                 setTokens(res.data.access_token, res.data.refresh_token);
                 return res.data.access_token;
               })
@@ -119,8 +121,10 @@ api.interceptors.response.use(
           original.headers.Authorization = `Bearer ${newAccess}`;
           return api(original);
         } catch {
-          clearTokens();
-          notifyUnauthorized();
+          if (getRefreshToken() === rt) {
+            clearTokens();
+            notifyUnauthorized();
+          }
         }
       } else {
         clearTokens();

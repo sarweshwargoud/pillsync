@@ -192,6 +192,7 @@ export function AppShell({ role, children }) {
   const { unreadCount } = useNotifications();
   useTimezoneSync();
 
+  const inAssistant = location.pathname.endsWith("/assistant");
   const name = user?.profile?.full_name || user?.email || "";
   const navGroups = useMemo(() => {
     if (role !== "patient" || !seniorMode) {
@@ -275,7 +276,7 @@ export function AppShell({ role, children }) {
         </SidebarFooter>
         <SidebarRail />
       </Sidebar>
-      <SidebarInset className="min-w-0 bg-background">
+      <SidebarInset className={cn("min-w-0 bg-background", inAssistant && "h-dvh min-h-0 overflow-hidden")}>
         <header className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center gap-1 border-b bg-background/95 px-2 py-2 sm:gap-2 backdrop-blur md:px-5 no-print">
           <SidebarTrigger aria-label="Toggle sidebar" />
           <Separator orientation="vertical" className="mx-1 h-5" />
@@ -312,7 +313,9 @@ export function AppShell({ role, children }) {
           <NotificationBell role={role} />
           <ProfileMenu role={role} name={name} email={user?.email || ""} />
         </header>
-        <main key={location.pathname} className="animate-page-in mx-auto w-full max-w-[1400px] px-4 pt-4 pb-24 md:px-6 md:pt-6 lg:px-8 lg:pt-8">
+        <main key={location.pathname} className={inAssistant
+          ? "flex min-h-0 flex-1 flex-col"
+          : "animate-page-in mx-auto w-full max-w-[1400px] px-4 pt-4 pb-24 md:px-6 md:pt-6 lg:px-8 lg:pt-8"}>
           {(!isOnline || pendingCount > 0) && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning-soft px-4 py-2.5 text-xs text-warning-foreground no-print">
               <div className="flex items-center gap-2 font-medium">
@@ -334,7 +337,7 @@ export function AppShell({ role, children }) {
         {role === "patient" && (
           <>
             <PatientOnboardingDialog />
-            <VoiceFloatingButton />
+            {!inAssistant && <VoiceFloatingButton />}
           </>
         )}
       </SidebarInset>

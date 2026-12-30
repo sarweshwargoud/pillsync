@@ -210,6 +210,26 @@ python -m alembic upgrade head
 | `TWILIO_FROM_NUMBER` | Twilio sender phone number | empty |
 | `SENDGRID_API_KEY` | SendGrid API key for email notifications | empty |
 | `SENDGRID_FROM_EMAIL` | Verified SendGrid sender address | empty |
+| `ELEVENLABS_API_KEY` | Backend-only key for optional text-to-speech | empty |
+| `ELEVENLABS_VOICE_ID` | ElevenLabs voice for read-aloud | `JBFqnCBsd6RMkjVDRZzb` |
+| `ELEVENLABS_MODEL` | Speech synthesis model | `eleven_v3` |
+
+### Assistant and sign-in
+
+In the assistant, open **Voice** and enable **Natural voice with ElevenLabs**. This choice lasts until leaving the page. Read-aloud sends reply text, which can include health information, to ElevenLabs. Disable automatic playback to choose individual replies. Browser speech is the fallback. Keep the key in the backend environment and restart FastAPI after changing it.
+
+Chat history uses private Supabase Storage when configured and local upload storage in offline development. Each account can reopen up to 50 chats with the latest 50 replies per chat. Caregiver history is scoped to the current assignment set. A change in assignments starts a fresh history. Deleting a chat leaves the separate voice log and clinical records intact.
+
+### Supabase Auth in production
+
+Production requires `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, and a private `SECRET_KEY` in the backend environment. Set `FRONTEND_URL` and `CORS_ORIGINS` to the deployed HTTPS origin. Set `VITE_API_BASE_URL` on the frontend to the deployed API URL ending in `/api`. Keep server credentials out of Vite settings. The API reports readiness in `GET /api/auth/config` under `supabase_auth`.
+
+1. In Supabase Authentication, enable email sign-in and email confirmation. Configure custom SMTP for delivery to users outside the project team.
+2. Set the Auth Site URL to `https://pillsync-ivory.vercel.app`. Allow that origin with the paths `/login/patient`, `/login/caregiver`, `/login/admin`, and `/reset-password`. Add the corresponding local URLs for development.
+3. If using Google OAuth, register `https://pillsync-ivory.vercel.app/auth/google/callback` in Google Cloud and configure the Google client credentials on FastAPI. Google sign-in continues through the separate verified Google flow.
+4. Test signup, confirmation, login, refresh, logout and password recovery using an inbox you control. Confirm the deployed API reports `demo: false` and `supabase_auth: true`.
+
+Supabase issues and refreshes email sessions. FastAPI validates access with the project’s Auth server and checks roles in `public.user_roles`. New verified accounts may request only patient or caregiver. Existing password users submit their current password first, verify their email, then sign in again. Only the verified matching ID and email can retire a profile’s legacy password hash. No bulk migration runs at startup. SQLite development retains isolated demo accounts.
 
 ### Frontend (`frontend/.env`)
 

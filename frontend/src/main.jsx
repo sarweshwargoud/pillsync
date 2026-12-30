@@ -6,6 +6,10 @@ import "@fontsource-variable/newsreader/wght-italic.css";
 import "./styles.css";
 import { App } from "./App";
 
+import { readAuthCallback } from "@/services/authCallback";
+
+readAuthCallback();
+
 if ("serviceWorker" in navigator) {
   if (import.meta.env.PROD) {
     window.addEventListener("load", () => {

@@ -115,7 +115,7 @@ export function PatientInvitePage() {
     setBusy(true);
     try {
       // Security requirement: registration never auto-connects; explicit acceptance click is required next.
-      await signUp({
+      const account = await signUp({
         full_name: fullName.trim(),
         email: email.trim(),
         phone: phone.trim() || undefined,
@@ -123,6 +123,12 @@ export function PatientInvitePage() {
         role: targetRole,
         timezone: browserTz(),
       });
+      if (!account) {
+        setPassword("");
+        setAuthTab("signin");
+        toast.info("Verify your email, then return to this invitation to sign in.");
+        return;
+      }
       toast.success("Account created! Please click Accept or Reject below to respond to the invitation.");
     } catch (err) {
       setError(extractErrorMessage(err, "Could not create account."));

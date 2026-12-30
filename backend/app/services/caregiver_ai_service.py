@@ -102,7 +102,7 @@ def build_caregiver_daily_summary(db: Session, caregiver_id: str) -> dict[str, A
     }
 
 
-def ask_caregiver_assistant(db: Session, caregiver_id: str, question: str) -> dict[str, Any]:
+def ask_caregiver_assistant(db: Session, caregiver_id: str, question: str, previous_questions: list[str] | None = None) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     q = question.strip()
     low = q.lower()
@@ -190,9 +190,12 @@ def ask_caregiver_assistant(db: Session, caregiver_id: str, question: str) -> di
     context_lines = [summary["summary_text"], *[p["sentence"] for p in summary["patients"]]]
     system_prompt = (
         "You are PillSync Caregiver Assistant. Answer strictly using the assigned patients' data below. "
+        "Speak warmly in brief, natural sentences. Lead with the answer and avoid jargon. "
         "Never suggest altering dosages or prescriptions.\n\nDATA:\n" + "\n".join(context_lines)
     )
 
+    if previous_questions:
+        q = f"Earlier questions (context only): {previous_questions!r}\nCurrent question: {q}"
     if settings.gemini_configured:
         reply, _err = gemini_generate_text(q, system_instruction=system_prompt, max_output_tokens=600)
         if reply:

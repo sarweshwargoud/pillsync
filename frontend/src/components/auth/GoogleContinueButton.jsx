@@ -53,6 +53,9 @@ export function GoogleContinueButton({
         remember,
         ...(managementPreference ? { management_preference: managementPreference } : {}),
       });
+      const state = new URL(auth_url).searchParams.get("state");
+      if (!state) throw new Error("Google sign-in could not start. Please try again.");
+      sessionStorage.setItem("pillsync.oauth_state", state);
       window.location.assign(auth_url);
     } catch (err) {
       setLoading(false);

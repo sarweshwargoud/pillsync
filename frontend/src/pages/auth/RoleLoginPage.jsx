@@ -29,6 +29,7 @@ const schema = z.object({
 export function RoleLoginPage() {
   const { role: roleParam } = useParams();
   const [searchParams] = useSearchParams();
+  const verification = searchParams.get("verification");
   const demo = searchParams.get("demo") === "true" || searchParams.get("demo") === "1";
 
   const validRole = isAppRole(roleParam);
@@ -114,11 +115,34 @@ export function RoleLoginPage() {
         </div>
       </div>
 
+      {!error && verification && (
+        <p role="status" className="mt-4 rounded-xl bg-primary-soft p-4 text-sm text-primary">
+          {verification === "pending"
+            ? "Check your inbox for a verification link. After you verify your email, sign in here."
+            : verification === "confirmed" ? "Email verified. Sign in to continue." : "This email link expired. Request a new link."}
+        </p>
+      )}
+
       {error && (
         <Alert variant="destructive" className="mt-6">
           <AlertCircle className="size-4" />
           <AlertDescription>{error}</AlertDescription>
         </Alert>
+      )}
+
+      {authOptions.supabase_auth && (verification === "pending" || verification === "expired" || error?.includes("verify your address")) && (
+        <Button variant="link" size="sm" className="mt-2" disabled={busy !== null} onClick={async () => {
+          if (!await form.trigger("email")) return;
+          setBusy("resend");
+          try {
+            await authService.resendVerification(form.getValues("email").trim(), role);
+            toast.success("Check your inbox for a new verification link.");
+          } catch (err) {
+            toast.error(extractErrorMessage(err));
+          } finally {
+            setBusy(null);
+          }
+        }}>Resend verification email</Button>
       )}
 
       <div className="mt-6 rounded-2xl border bg-card p-6 shadow-card">

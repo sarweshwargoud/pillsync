@@ -18,6 +18,7 @@ from app.routers import (
     analytics,
     auth,
     caregivers,
+    chats,
     invitations,
     medications,
     notifications,
@@ -135,6 +136,7 @@ app.include_router(reminders.router, prefix=api_prefix)
 app.include_router(analytics.router, prefix=api_prefix)
 app.include_router(admin.router, prefix=api_prefix)
 app.include_router(voice.router, prefix=api_prefix)
+app.include_router(chats.router, prefix=api_prefix)
 app.include_router(sync.router, prefix=api_prefix)
 
 

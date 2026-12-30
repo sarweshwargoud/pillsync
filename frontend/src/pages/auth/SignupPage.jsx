@@ -53,13 +53,18 @@ export function SignupPage() {
   async function onSubmit(v) {
     setError(null);
     try {
-      await signUp({
+      const account = await signUp({
         full_name: v.full_name,
         email: v.email,
         password: v.password,
         role,
         timezone: browserTz(),
+        management_preference: managementPref,
       });
+      if (!account) {
+        navigate(`/login/${role}?verification=pending`, { replace: true });
+        return;
+      }
       if (role === "patient" && managementPref) {
         await patientService.updatePreferences({ management_preference: managementPref }).catch(() => {});
       }

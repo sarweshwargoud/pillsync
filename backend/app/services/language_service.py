@@ -1,3 +1,4 @@
+import base64
 import logging
 from typing import Any, Optional
 import httpx
@@ -232,8 +233,40 @@ def synthesize_speech_bhashini(text: str, language: str = "en") -> dict[str, Any
         return {"ok": False, "provider": "browser_fallback", "audio_base64": None, "detail": str(exc)}
 
 
+def synthesize_reply(text: str, language: str, *, elevenlabs: bool = False) -> dict[str, Any]:
+    """Synthesize only on explicit playback. Never log the reply or a provider error body."""
+    if not elevenlabs:
+        return synthesize_speech_bhashini(text, language)
+    if settings.ELEVENLABS_API_KEY and language in LANGUAGE_BY_CODE:
+        try:
+            response = httpx.post(
+                f"https://api.elevenlabs.io/v1/text-to-speech/{settings.ELEVENLABS_VOICE_ID}",
+                headers={"xi-api-key": settings.ELEVENLABS_API_KEY, "Accept": "audio/mpeg"},
+                params={"output_format": "mp3_44100_128"},
+                json={
+                    "text": text,
+                    "language_code": language,
+                    "model_id": settings.ELEVENLABS_MODEL,
+                    "voice_settings": {"stability": 0.5, "similarity_boost": 0.75},
+                },
+                timeout=15.0,
+            )
+            response.raise_for_status()
+            if response.content and response.headers.get("content-type", "").startswith("audio/"):
+                return {
+                    "ok": True,
+                    "provider": "elevenlabs",
+                    "audio_base64": base64.b64encode(response.content).decode("ascii"),
+                    "mime_type": "audio/mpeg",
+                }
+        except httpx.HTTPError:
+            logger.warning("ElevenLabs playback unavailable")
+    return {"ok": False, "provider": "browser_fallback", "audio_base64": None}
+
+
 def get_language_service_status() -> dict[str, Any]:
     return {
+        "elevenlabs_configured": bool(settings.ELEVENLABS_API_KEY and settings.ELEVENLABS_VOICE_ID),
         "bhashini_configured": settings.bhashini_configured,
         "gemini_configured": settings.gemini_configured,
         "openai_configured": bool(settings.OPENAI_API_KEY),

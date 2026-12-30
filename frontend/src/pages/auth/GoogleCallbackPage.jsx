@@ -22,6 +22,8 @@ export function GoogleCallbackPage() {
     if (startedRef.current) return;
     startedRef.current = true;
 
+    const expectedState = sessionStorage.getItem("pillsync.oauth_state");
+    sessionStorage.removeItem("pillsync.oauth_state");
     const oauthError = searchParams.get("error");
     if (oauthError) {
       setError(
@@ -36,6 +38,11 @@ export function GoogleCallbackPage() {
     const state = searchParams.get("state");
     if (!code || !state) {
       setError("Missing Google authorization response. Please start sign-in again.");
+      return;
+    }
+
+    if (!expectedState || expectedState !== state) {
+      setError("This sign-in did not start in this tab. Please start Google sign-in again.");
       return;
     }
 

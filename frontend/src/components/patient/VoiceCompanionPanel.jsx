@@ -1,27 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertCircle,
-  Check,
-  History,
-  Mic,
-  MicOff,
-  RotateCcw,
-  Send,
-  ShieldAlert,
-  Square,
-  Volume2,
+  ArrowUp, AudioLines, CalendarDays, Check, Clock3, History, Mic, MicOff, PackageOpen,
+  Pill, ShieldCheck, SlidersHorizontal, Square, SquarePen, Volume2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { LanguageSelector } from "@/components/patient/LanguageSelector";
+import { ChatHistory } from "@/components/patient/ChatHistory";
+import { useReplyVoice } from "@/components/patient/useReplyVoice";
 import { usePreferences } from "@/context/PreferencesContext";
 import { getLanguageMeta } from "@/i18n/languages";
 import { patientService } from "@/services/patientService";
+import { caregiverService } from "@/services/caregiverService";
+import { chatService } from "@/services/chatService";
 import { extractErrorMessage } from "@/services/api";
-import { formatDateTime } from "@/utils/time";
 import { cn } from "@/utils/cn";
 
 const QUICK_PROMPTS = {
@@ -30,7 +24,6 @@ const QUICK_PROMPTS = {
     "Did I take my morning medicine?",
     "When is my next medicine?",
     "Which medicine is running low?",
-    "I have taken it",
   ],
   te: [
     "నాకు ఈరోజు ఏ మందులు వేసుకోవాలి?",
@@ -46,131 +39,156 @@ const QUICK_PROMPTS = {
   ],
 };
 
-function Waveform({ active, tone = "primary" }) {
-  return (
-    <div className="flex h-8 items-center justify-center gap-1" aria-hidden="true">
-      {[0.4, 0.85, 0.6, 1, 0.7, 0.9, 0.45].map((h, i) => (
-        <span
-          key={i}
-          className={cn(
-            "w-1.5 rounded-full transition-all duration-300",
-            tone === "teal" ? "bg-teal" : "bg-primary",
-            active ? "animate-pulse" : "opacity-30",
-          )}
-          style={{
-            height: active ? `${Math.round(h * 28)}px` : "6px",
-            animationDelay: `${i * 90}ms`,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
+const CARE_PROMPTS = [
+  "Summarize today's medication activity.",
+  "Which patients have unconfirmed doses?",
+  "Which medicines need refilling this week?",
+  "Which patients require follow-up?",
+];
+const ICONS = [CalendarDays, Pill, Clock3, PackageOpen];
 
-export function VoiceCompanionPanel({ compact = false }) {
-  const { language, updatePreferences, speak, stopSpeaking, speaking, t, voiceEnabled } = usePreferences();
-  const [voiceState, setVoiceState] = useState("IDLE"); // IDLE | LISTENING | PROCESSING | RESPONDING | COMPLETED
+export function VoiceCompanionPanel({ compact = false, caregiver = false }) {
+  const role = caregiver ? "caregiver" : "patient";
+  const { language, updatePreferences, t, voiceEnabled } = usePreferences();
+  const voice = useReplyVoice();
+  const [auto, setAuto] = useState(voiceEnabled && !caregiver);
+  const [voiceState, setVoiceState] = useState("IDLE");
+  const [chats, setChats] = useState([]);
+  const [selected, setSelected] = useState(null);
   const [messages, setMessages] = useState([]);
-  const [historyRows, setHistoryRows] = useState([]);
-  const [showHistory, setShowHistory] = useState(false);
+  const [transcripts, setTranscripts] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [input, setInput] = useState("");
   const [micError, setMicError] = useState(null);
-  const [lastSpoken, setLastSpoken] = useState(null);
   const recognitionRef = useRef(null);
   const scrollRef = useRef(null);
+  const inputRef = useRef(null);
+  const mounted = useRef(false);
+  const processing = voiceState === "PROCESSING";
+  const listening = voiceState === "LISTENING";
+  const busy = processing || listening || editing || loading;
+  const prompts = caregiver ? CARE_PROMPTS : QUICK_PROMPTS[language] || QUICK_PROMPTS.en;
+  const title = chats.find((chat) => chat.id === selected)?.title;
 
-  const loadHistory = useCallback(async () => {
+  const load = useCallback(async () => {
+    setLoading(true);
     try {
-      const rows = await patientService.getVoiceHistory(15);
-      setHistoryRows(rows || []);
+      const history = await chatService.list(role);
+      setChats(history);
+      setFailed(false);
     } catch {
-      // ignore offline history read
+      setFailed(true);
+    } finally {
+      setLoading(false);
     }
-  }, []);
+  }, [role]);
 
   useEffect(() => {
-    void loadHistory();
+    mounted.current = true;
+    void load();
+    if (caregiver) caregiverService.getSummary().then(setSummary).catch(() => {});
+    else patientService.getVoiceHistory(15).then(setTranscripts).catch(() => {});
     return () => {
-      try {
-        recognitionRef.current?.stop?.();
-      } catch {
-        // ignore
+      mounted.current = false;
+      const rec = recognitionRef.current;
+      if (rec) {
+        rec.onresult = rec.onerror = rec.onend = null;
+        rec.abort?.();
       }
-      stopSpeaking();
     };
-  }, [loadHistory, stopSpeaking]);
+  }, [load, caregiver]);
 
   useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, voiceState]);
+    const feed = scrollRef.current;
+    if (feed) feed.scrollTop = feed.scrollHeight;
+  }, [messages, processing]);
+
+  function select(chat) {
+    voice.stop();
+    setSelected(chat?.id ?? null);
+    setMessages(chat?.messages ?? []);
+    setInput("");
+    setMicError(null);
+    setDrawer(false);
+    setVoiceState("IDLE");
+    if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
+  }
+
+  async function edit(id, newTitle) {
+    setEditing(true);
+    try {
+      if (newTitle) {
+        await chatService.rename(role, id, newTitle);
+        setChats((prev) => prev.map((item) => item.id === id ? { ...item, title: newTitle } : item));
+      } else {
+        await chatService.remove(role, id);
+        setChats((prev) => prev.filter((item) => item.id !== id));
+        if (selected === id) select(null);
+      }
+      return true;
+    } catch (error) {
+      toast.error(extractErrorMessage(error));
+      return false;
+    } finally {
+      setEditing(false);
+    }
+  }
 
   async function sendTurn(text, extra = {}) {
-    const trimmed = (text || "").trim();
-    if (!trimmed) return;
+    const trimmed = text.trim();
+    if (!trimmed || processing || editing || loading || !mounted.current) return;
+    voice.stop();
     setMicError(null);
-    setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: "user", content: trimmed }]);
+    const id = selected || crypto.randomUUID();
+    const next = [...messages, { role: "user", content: trimmed }];
+    setSelected(id);
+    setMessages(next);
     setInput("");
     setVoiceState("PROCESSING");
-
+    const previous = messages.filter((m) => m.role === "user").slice(-3).map((m) => m.content.slice(0, 2000));
     try {
-      const res = await patientService.voiceInteract({
-        transcript: trimmed,
-        language,
-        ...extra,
-      });
-
-      if (res.updated_language) {
-        await updatePreferences({ preferred_language: res.updated_language });
-      }
+      const res = caregiver
+        ? await caregiverService.askAssistant(trimmed, id, previous)
+        : await patientService.voiceInteract({
+            transcript: trimmed, language, chat_id: id, previous_questions: previous, ...extra,
+          });
       if (res.action_result && !res.action_result.requires_confirmation && !res.action_result.already_recorded && res.action_result.action_type !== "none") {
         window.dispatchEvent(new CustomEvent("pillsync:refresh"));
       }
-
-      const msgObj = {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: res.reply,
-        spokenText: res.spoken_text || res.reply,
-        intent: res.recognized_intent,
-        language: res.language,
-        action: res.action_result,
-        audioBase64: res.audio_base64,
+      if (!mounted.current) return;
+      if (res.updated_language) void updatePreferences({ preferred_language: res.updated_language });
+      const answer = {
+        role: "assistant", content: res.reply, spokenText: res.spoken_text || res.reply,
+        language: res.language || "en",
       };
-      setMessages((prev) => [...prev, msgObj]);
-      setLastSpoken({ text: res.spoken_text || res.reply, language: res.language, audioBase64: res.audio_base64 });
-
-      if (voiceEnabled) {
-        setVoiceState("RESPONDING");
-        const started = speak(res.spoken_text || res.reply, {
-          language: res.language,
-          audioBase64: res.audio_base64,
-        });
-        if (!started) {
-          setVoiceState("COMPLETED");
-        }
+      const updated = new Date().toISOString();
+      setMessages([...next, { ...answer, action: res.action_result }]);
+      if (res.chat_saved) {
+        // Never restore buttons for past dose actions.
+        const saved = {
+          id, title: title || trimmed.slice(0, 80), updated,
+          messages: [...(chats.find((c) => c.id === id)?.messages || []), next.at(-1), answer].slice(-100),
+        };
+        setChats((prev) => [saved, ...prev.filter((c) => c.id !== id)].slice(0, 50));
       } else {
-        setVoiceState("COMPLETED");
+        toast.warning("Reply received, but this turn could not be saved to history.");
       }
-      void loadHistory();
+      if (!caregiver) setTranscripts((prev) => [{ id: updated, transcript: trimmed, created_at: updated }, ...prev].slice(0, 15));
+      if (auto) void voice.play(answer);
     } catch (err) {
-      const msg = extractErrorMessage(err, "Voice request failed. You can continue using the text buttons.");
-      setMessages((prev) => [
-        ...prev,
-        { id: crypto.randomUUID(), role: "assistant", content: msg, isError: true },
-      ]);
+      setMessages([...next, { role: "assistant", content: extractErrorMessage(err, "Could not reach the assistant."), isError: true }]);
+    } finally {
       setVoiceState("IDLE");
     }
   }
 
-  useEffect(() => {
-    if (!speaking && voiceState === "RESPONDING") {
-      setVoiceState("COMPLETED");
-    }
-  }, [speaking, voiceState]);
-
   function startListening() {
     setMicError(null);
-    stopSpeaking();
+    voice.stop();
 
     const SpeechRecognition =
       typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
@@ -221,195 +239,158 @@ export function VoiceCompanionPanel({ compact = false }) {
 
   function stopListening() {
     try {
-      recognitionRef.current?.stop?.();
+      const rec = recognitionRef.current;
+      if (rec) {
+        rec.onresult = rec.onerror = rec.onend = null;
+        rec.abort();
+        recognitionRef.current = null;
+      }
     } catch {
       // ignore
     }
     setVoiceState("IDLE");
   }
 
-  const prompts = QUICK_PROMPTS[language] || QUICK_PROMPTS.en;
-  const stateLabel =
-    voiceState === "LISTENING"
-      ? t("voice.listening")
-      : voiceState === "PROCESSING"
-        ? t("voice.processing")
-        : voiceState === "RESPONDING"
-          ? t("voice.responding")
-          : voiceState === "COMPLETED"
-            ? t("voice.completed")
-            : t("voice.idle");
+  const history = <ChatHistory
+    chats={chats} selected={selected} busy={busy} loading={loading} failed={failed}
+    onRetry={load} onSelect={select} onEdit={edit} transcripts={transcripts}
+  />;
 
   return (
-    <div className="flex h-full flex-col gap-3">
-      {/* Header controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-[210px] flex-1">
-          <LanguageSelector
-            value={language}
-            onChange={(code) => void updatePreferences({ preferred_language: code }).then(() => toast.success("Voice language updated"))}
-          />
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Badge variant={voiceState === "LISTENING" ? "default" : voiceState === "RESPONDING" ? "teal" : "secondary"}>
-            {stateLabel}
-          </Badge>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setShowHistory((s) => !s)} title="Voice transcript history">
-            <History className="size-4" />
+    <div className="flex min-h-0 h-full flex-1 overflow-hidden">
+      {!compact && <aside aria-label="Chat history" className="hidden w-60 shrink-0 border-r bg-muted/40 lg:block xl:w-64">{history}</aside>}
+      <Sheet open={drawer} onOpenChange={setDrawer}>
+        <SheetContent side="left" className="flex w-[min(88vw,20rem)] flex-col gap-1 p-0 pt-4">
+          <SheetTitle className="px-4">Chat history</SheetTitle>
+          <SheetDescription className="sr-only">Search and manage your conversations.</SheetDescription>
+          <div className="min-h-0 flex-1">{history}</div>
+        </SheetContent>
+      </Sheet>
+
+      <section className="flex min-w-0 flex-1 flex-col">
+        <div className={cn("flex shrink-0 items-center gap-2 border-b py-2.5", compact ? "px-0" : "px-3 md:px-5")}>
+          <Button size="icon-sm" variant="ghost" aria-label="Open chat history" className={cn(!compact && "lg:hidden")} onClick={() => setDrawer(true)}>
+            <History />
           </Button>
+          <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{title || (caregiver ? "Caregiver assistant" : t("nav.assistant"))}</h1>
+          {compact && <LanguageSelector compact value={language} onChange={(code) => void updatePreferences({ preferred_language: code })} className="px-2 [&>span]:hidden" />}
+          <Button variant="ghost" size="icon-sm" aria-label="Start new conversation" className={cn(!compact && "lg:hidden")} disabled={busy} onClick={() => select(null)}><SquarePen /></Button>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" size="sm" aria-label="Voice settings" className="rounded-full px-2.5">
+                <SlidersHorizontal /> {voice.natural ? "ElevenLabs" : "Voice"}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-[min(19rem,90vw)] space-y-3 text-sm" align="end">
+              <h2 className="font-semibold">Voice settings</h2>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" className="size-4 accent-primary" checked={auto} disabled={processing} onChange={(e) => { setAuto(e.target.checked); voice.stop(); }} />
+                Read replies automatically
+              </label>
+              <div className="space-y-2 border-t pt-3">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" className="size-4 accent-primary" disabled={!voice.available || processing} checked={voice.natural} onChange={(e) => voice.choose(e.target.checked)} />
+                  Natural voice with ElevenLabs
+                </label>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {voice.available ? "When enabled, reply text, including any health details, goes to ElevenLabs for playback. This choice lasts until you leave this chat page." : "ElevenLabs is unavailable. You can still use your browser voice."}
+                </p>
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
-      </div>
 
-      {/* Safety reminder */}
-      <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-warning-foreground">
-        <ShieldAlert className="mt-0.5 size-4 shrink-0" />
-        <span>Answers use only your PillSync records and never prescribe or recommend dosage changes.</span>
-      </div>
-
-      {micError && (
-        <Alert variant="destructive">
-          <AlertCircle className="size-4" />
-          <AlertDescription className="text-xs">{micError}</AlertDescription>
-        </Alert>
-      )}
-
-      {/* Voice interaction state box */}
-      <div className="flex flex-col items-center gap-2 rounded-xl border bg-muted/30 p-3">
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <Button
-            type="button"
-            size="lg"
-            variant={voiceState === "LISTENING" ? "destructive" : "default"}
-            disabled={voiceState === "PROCESSING"}
-            onClick={voiceState === "LISTENING" ? stopListening : startListening}
-            className="rounded-full px-6"
-          >
-            {voiceState === "LISTENING" ? <MicOff className="size-5" /> : <Mic className="size-5" />}
-            {voiceState === "LISTENING" ? "Stop Listening" : "Tap to Speak"}
-          </Button>
-
-          {speaking && (
-            <Button type="button" size="sm" variant="outline" onClick={stopSpeaking}>
-              <Square className="size-4" /> {t("action.stopSpeaking")}
-            </Button>
-          )}
-          {lastSpoken && !speaking && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => speak(lastSpoken.text, { language: lastSpoken.language, audioBase64: lastSpoken.audioBase64 })}
-            >
-              <RotateCcw className="size-4" /> {t("action.repeatResponse")}
-            </Button>
-          )}
-        </div>
-        <Waveform active={voiceState === "LISTENING" || voiceState === "RESPONDING"} tone={voiceState === "RESPONDING" ? "teal" : "primary"} />
-      </div>
-
-      {/* Optional History Drawer */}
-      {showHistory && (
-        <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-lg border bg-muted/20 p-2.5 text-xs">
-          <p className="font-semibold text-muted-foreground">Recent voice transcripts (no audio recordings stored)</p>
-          {historyRows.length === 0 ? (
-            <p className="text-muted-foreground">No voice interactions yet.</p>
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {!messages.length ? (
+            <div className={cn("mx-auto flex min-h-full max-w-[38rem] flex-col items-center justify-center py-6 text-center animate-page-in", !compact && "px-5 sm:px-8")}>
+              <div className="relative mb-5 grid size-14 place-items-center rounded-full bg-gradient-brand text-primary-foreground shadow-card ring-8 ring-primary-soft/70">
+                <AudioLines className="size-7" />
+              </div>
+              <h2 className={cn("font-serif font-medium tracking-tight text-primary", compact ? "text-2xl" : "text-3xl sm:text-[2.5rem] sm:leading-tight")}>
+                {caregiver ? "Who needs your attention?" : "How can I help today?"}
+              </h2>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                {caregiver ? "Ask about your assigned patients and their schedules." : "Ask about your medicines, doses or refills. Type or use the mic."}
+              </p>
+              {summary && <details className="mt-4 w-full rounded-xl bg-primary-soft/50 px-4 py-3 text-left text-sm">
+                <summary className="cursor-pointer font-medium text-primary">Today’s summary · {summary.patients?.length || 0} patients</summary>
+                <p className="mt-2">{summary.summary_text}</p>
+                {summary.patients?.map((patient) => <p className="mt-2" key={patient.patient_id}>{patient.sentence}</p>)}
+              </details>}
+              <div className={cn("mt-6 grid w-full gap-2.5 text-left", !compact && "sm:grid-cols-2")}>
+                {prompts.slice(0, 4).map((prompt, i) => {
+                  const Icon = ICONS[i];
+                  return (
+                    <button type="button" key={prompt} disabled={busy} onClick={() => void sendTurn(prompt)}
+                      className="flex cursor-pointer items-center gap-3 rounded-2xl border bg-card p-3 text-left text-sm font-medium shadow-xs transition hover:border-primary/40 hover:shadow-card motion-safe:hover:-translate-y-0.5 disabled:opacity-60 sm:p-4">
+                      <Icon className="size-[18px] shrink-0 text-primary" />{prompt}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           ) : (
-            historyRows.map((h) => (
-              <div key={h.id} className="flex items-center justify-between gap-2 border-b pb-1 last:border-0">
-                <span className="truncate">
-                  [{h.language}] {h.transcript}
-                </span>
-                <span className="shrink-0 text-muted-foreground">{formatDateTime(h.created_at)}</span>
-              </div>
-            ))
+            <div role="log" aria-label="Conversation" className={cn("mx-auto max-w-3xl space-y-7 py-6", !compact && "px-4 sm:px-8")}>
+              {messages.map((m, index) => m.role === "user" ? (
+                <p key={index} className="ml-auto w-fit max-w-[88%] rounded-3xl rounded-br-md bg-primary px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap text-primary-foreground [overflow-wrap:anywhere]">{m.content}</p>
+              ) : (
+                <div key={index} className="flex items-start gap-3 animate-page-in">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary-soft text-primary"><AudioLines className="size-[18px]" /></span>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <p className="pt-1 text-sm font-semibold text-primary">PillSync</p>
+                    <p className={cn("text-[0.96rem] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]", m.isError && "text-destructive")}>{m.content}</p>
+                    {!m.isError && <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 px-2 text-muted-foreground" disabled={processing || listening} onClick={() => void voice.play(m)}>
+                      <Volume2 /> Read aloud
+                    </Button>}
+                    {index === messages.length - 1 && m.action?.requires_confirmation && (
+                      <div className="flex flex-wrap gap-2">
+                        {m.action.candidates?.map((c) => (
+                          <Button key={c.medication_id + c.scheduled_for} size="sm" disabled={busy} className="h-auto whitespace-normal" onClick={() =>
+                            void sendTurn(`Confirm ${m.action.action_type} for ${c.medication_name}`, {
+                              confirm_action: true, target_medication_id: c.medication_id, target_scheduled_for: c.scheduled_for,
+                            })
+                          }><Check />{c.medication_name} ({c.time_str})</Button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {processing && <p role="status" className="flex items-center gap-2 text-sm text-primary"><AudioLines className="size-5 motion-safe:animate-pulse" /> {t("voice.processing")}</p>}
+            </div>
           )}
         </div>
-      )}
 
-      {/* Conversation feed */}
-      <div className={cn("flex-1 space-y-3 overflow-y-auto rounded-xl border bg-card p-3", compact ? "min-h-[180px]" : "min-h-[260px]")}>
-        {messages.length === 0 ? (
-          <div className="space-y-2 py-2 text-center">
-            <p className="text-sm font-medium text-muted-foreground">Try asking or tapping a prompt:</p>
-            <div className="flex flex-wrap justify-center gap-1.5">
-              {prompts.map((p) => (
-                <Button key={p} type="button" size="sm" variant="outline" className="rounded-full text-xs" onClick={() => void sendTurn(p)}>
-                  {p}
-                </Button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          messages.map((m) => (
-            <div key={m.id} className={cn("flex flex-col gap-1.5", m.role === "user" ? "items-end" : "items-start")}>
-              <div
-                className={cn(
-                  "max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm",
-                  m.role === "user"
-                    ? "bg-primary text-primary-foreground"
-                    : m.isError
-                      ? "border border-destructive/40 bg-danger-soft text-destructive"
-                      : "border bg-muted/40 text-foreground",
-                )}
-              >
-                <p className="whitespace-pre-wrap">{m.content}</p>
-                {m.role === "assistant" && !m.isError && (
-                  <button
-                    type="button"
-                    onClick={() => speak(m.spokenText || m.content, { language: m.language, audioBase64: m.audioBase64 })}
-                    className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-                  >
-                    <Volume2 className="size-3.5" /> Read aloud
-                  </button>
-                )}
-              </div>
-
-              {/* Disambiguation confirmation buttons for voice-triggered dose logs */}
-              {m.action?.requires_confirmation && Array.isArray(m.action.candidates) && (
-                <div className="flex flex-wrap gap-1.5">
-                  {m.action.candidates.map((c) => (
-                    <Button
-                      key={`${c.medication_id}_${c.scheduled_for}`}
-                      type="button"
-                      size="sm"
-                      variant="success"
-                      onClick={() =>
-                        void sendTurn(`Confirm ${m.action.action_type} for ${c.medication_name}`, {
-                          confirm_action: true,
-                          target_medication_id: c.medication_id,
-                          target_scheduled_for: c.scheduled_for,
-                        })
-                      }
-                    >
-                      <Check className="size-3.5" /> {c.medication_name} ({c.time_str})
-                    </Button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))
-        )}
-        <div ref={scrollRef} />
-      </div>
-
-      {/* Text input fallback */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void sendTurn(input);
-        }}
-        className="flex gap-2"
-      >
-        <Input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={t("voice.placeholder")}
-          disabled={voiceState === "PROCESSING"}
-        />
-        <Button type="submit" disabled={voiceState === "PROCESSING" || !input.trim()} aria-label="Send message">
-          <Send className="size-4" />
-        </Button>
-      </form>
+        <div className={cn("mx-auto w-full max-w-3xl shrink-0 pt-2", !compact && "px-3 pb-3 sm:px-7 sm:pb-5")}>
+          {(micError || voice.notice) && <p role="status" className="mb-2 text-center text-xs text-muted-foreground">{micError || voice.notice}</p>}
+          {voice.playing && <div className="mb-2 flex justify-center">
+            <Button size="sm" variant="soft" className="rounded-full" onClick={voice.stop}>
+              <Square className="fill-current" /> {voice.loading ? "Cancel voice" : t("action.stopSpeaking")}
+            </Button>
+          </div>}
+          <form className="flex items-end gap-2 rounded-[1.65rem] border border-primary/20 bg-card p-2 shadow-card transition focus-within:border-primary/50 focus-within:ring-3 focus-within:ring-primary/10"
+            onSubmit={(e) => { e.preventDefault(); if (!busy) void sendTurn(input); }}>
+            <textarea ref={inputRef} value={input} rows={1} maxLength={caregiver ? 1000 : 2000} aria-label="Message PillSync" placeholder={listening ? t("voice.listening") : t("voice.placeholder")}
+              className="max-h-32 min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2 pl-3 text-base leading-6 outline-none [field-sizing:content] placeholder:text-muted-foreground"
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  e.currentTarget.form.requestSubmit();
+                }
+              }}
+            />
+            <Button type="button" size="icon-lg" aria-label={listening ? "Stop listening" : "Speak a question"} disabled={processing || loading || editing}
+              variant={listening ? "destructive" : "soft"} className={cn("shrink-0 rounded-full", listening && "motion-safe:animate-pulse")} onClick={listening ? stopListening : startListening}>
+              {listening ? <MicOff /> : <Mic />}
+            </Button>
+            <Button type="submit" size="icon-lg" disabled={busy || !input.trim()} aria-label="Send message" className="shrink-0 rounded-full"><ArrowUp /></Button>
+          </form>
+          <p className="mt-2 flex items-center justify-center gap-1.5 text-center text-[11px] leading-relaxed text-muted-foreground">
+            <ShieldCheck className="size-3.5 shrink-0" /> {caregiver ? "Only active patient assignments are available." : "Check important details with your clinician before changing a dose."}
+          </p>
+        </div>
+      </section>
     </div>
   );
 }

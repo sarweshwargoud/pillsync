@@ -41,6 +41,9 @@ export const authService = {
     const { data } = await api.post("/auth/change-password", payload);
     return data;
   },
+  async resendVerification(email, role) {
+    await api.post("/auth/resend", { email, role });
+  },
   async forgotPassword(email) {
     const { data } = await api.post("/auth/forgot-password", { email });
     return data;
