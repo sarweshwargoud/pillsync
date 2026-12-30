@@ -87,8 +87,8 @@ export function SignupPage() {
             aria-checked={role === o.v}
             onClick={() => setRole(o.v)}
             className={cn(
-              "rounded-xl border bg-card p-4 text-left transition-all",
-              role === o.v ? "border-primary ring-2 ring-primary/20" : "hover:border-primary/40",
+              "cursor-pointer rounded-xl border p-4 text-left transition",
+              role === o.v ? "border-primary bg-primary-soft ring-2 ring-primary/15" : "bg-card hover:border-primary/40",
             )}
           >
             <o.i className={cn("size-5", role === o.v ? "text-primary" : "text-muted-foreground")} />

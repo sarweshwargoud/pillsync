@@ -1,5 +1,6 @@
+import { useAuth } from "@/context/AuthContext";
 import { Link } from "react-router-dom";
-import { ArrowRight, CheckCircle2, HeartHandshake, Lock, ShieldCheck, Stethoscope, UserCog, Users } from "lucide-react";
+import { ArrowRight, Check, HeartHandshake, HeartPulse, LayoutGrid, ShieldCheck, FileCheck2, Stethoscope, UserCog, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PublicLayout } from "@/layouts/PublicLayout";
 import { DashboardPreview } from "@/components/landing/DashboardPreview";
@@ -7,44 +8,40 @@ import { FEATURES, STEPS } from "@/components/landing/content";
 import { usePreferences } from "@/context/PreferencesContext";
 
 export function HomePage() {
-  const { t } = usePreferences();
+  const { authOptions } = useAuth();
+  const { t, language } = usePreferences();
 
   return (
     <PublicLayout>
-      <section className="relative overflow-hidden bg-hero-glow">
-        <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 pb-20 pt-14 sm:px-6 md:pt-20 lg:grid-cols-[1.05fr_1fr] lg:pb-28">
-          <div>
-            <span className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs font-medium text-muted-foreground shadow-card">
-              <span className="size-1.5 rounded-full bg-teal" /> {t("home.badge", "Smarter Medication. Healthier Living.")}
-            </span>
-            <h1 className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight text-foreground sm:text-5xl lg:text-[3.6rem]">
-              {t("home.hero1", "Never Miss a Dose.")}{" "}
-              <span className="text-gradient-brand">{t("home.hero2", "Take Control of Your Health.")}</span>
-            </h1>
-            <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">
-              {t(
-                "home.heroDesc",
-                "Your intelligent medication companion. Manage prescriptions, track medication adherence, receive smart reminders, and stay connected with your caregivers.",
-              )}
+      <section className="overflow-hidden">
+        <div className="mx-auto grid max-w-7xl items-center gap-8 px-5 pt-12 pb-14 sm:px-8 lg:grid-cols-2 lg:gap-4 lg:px-12 lg:py-20 xl:py-24">
+          <div className="hero-copy mx-auto min-w-0 max-w-xl text-center lg:mx-0 lg:text-left">
+            <p className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-primary">
+              <HeartPulse className="size-5 text-clay" /> {t(language === "en" ? "home.kicker" : "home.badge")}
             </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Button asChild size="lg" variant="hero" className="h-12 px-6 text-base">
+            <h1 className="hero-title mt-6 font-serif text-foreground">
+              {t("home.hero1")}{" "}
+              <span className="relative block text-clay italic">
+                {t("home.hero2")}
+              </span>
+            </h1>
+            <p className="mx-auto mt-5 max-w-[29rem] text-[1.075rem] leading-[1.65] text-muted-foreground sm:text-lg lg:mx-0">
+              {t("home.heroDesc")}
+            </p>
+            <div className="mt-8 flex flex-wrap justify-center gap-3 lg:justify-start">
+              <Button asChild size="lg" variant="hero" className="h-13 px-5 text-[0.95rem] sm:px-7 sm:text-base">
                 <Link to="/signup">
-                  {t("pub.nav.getStarted", "Get Started")} <ArrowRight className="size-4" />
+                  {t("pub.nav.getStarted")} <ArrowRight />
                 </Link>
               </Button>
-              <Button asChild size="lg" variant="outline" className="h-12 px-6 text-base">
-                <Link to="/features">{t("home.exploreFeatures", "Explore Features")}</Link>
+              <Button asChild size="lg" variant="outline" className="h-13 border-primary/35 bg-transparent px-4 text-[0.95rem] text-primary shadow-none sm:px-6 sm:text-base">
+                <Link to="/features"><LayoutGrid /> {t("home.exploreFeatures")}</Link>
               </Button>
             </div>
-            <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
-              {[
-                { key: "home.trust1", fb: "Free to start" },
-                { key: "home.trust2", fb: "Private by design" },
-                { key: "home.trust3", fb: "Works on any device" },
-              ].map((item) => (
-                <li key={item.key} className="flex items-center gap-1.5">
-                  <CheckCircle2 className="size-4 text-success" /> {t(item.key, item.fb)}
+            <ul className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[0.82rem] text-muted-foreground lg:justify-start">
+              {["home.trust1", "home.trust2", "home.trust3"].map((key) => (
+                <li key={key} className="flex items-center gap-1.5 max-sm:last:hidden">
+                  <Check className="size-4 text-primary" strokeWidth={2.5} /> {t(key)}
                 </li>
               ))}
             </ul>
@@ -53,27 +50,27 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="border-y bg-card">
-        <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:grid-cols-3 sm:px-6">
+      <section className="border-y bg-secondary/60">
+        <div className="mx-auto grid max-w-7xl gap-6 px-5 py-9 sm:px-8 md:grid-cols-3 md:gap-0 md:divide-x lg:px-12 lg:py-11">
           {[
-            { icon: Lock, tKey: "home.p1Title", tFb: "Your data stays yours", dKey: "home.p1Desc", dFb: "Only you and caregivers you're connected with can see your records." },
-            { icon: ShieldCheck, tKey: "home.p2Title", tFb: "You confirm everything", dKey: "home.p2Desc", dFb: "Scanned prescriptions are never added without your review." },
-            { icon: HeartHandshake, tKey: "home.p3Title", tFb: "Built for families", dKey: "home.p3Desc", dFb: "Caregivers get alerts when a dose is missed or stock runs low." },
-          ].map((x) => (
-            <div key={x.tKey} className="flex items-start gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
-                <x.icon className="size-5" />
+            { icon: ShieldCheck, tone: "bg-[#dfe9d7] text-[#295c43]" },
+            { icon: FileCheck2, tone: "bg-[#f7dfcb] text-[#a04f2f]" },
+            { icon: HeartHandshake, tone: "bg-[#f5e6bc] text-[#80591a]" },
+          ].map(({ icon: Icon, tone }, i) => (
+            <div key={i} className="flex items-start gap-4 md:flex-col md:px-5 md:first:pl-0 md:last:pr-0 lg:flex-row xl:px-9">
+              <span className={`grid size-14 shrink-0 place-items-center rounded-full ${tone}`}>
+                <Icon className="size-7" strokeWidth={1.65} />
               </span>
               <div>
-                <p className="text-sm font-semibold">{t(x.tKey, x.tFb)}</p>
-                <p className="text-sm text-muted-foreground">{t(x.dKey, x.dFb)}</p>
+                <h2 className="text-lg font-bold">{t(`home.p${i + 1}Title`)}</h2>
+                <p className="mt-1 text-[0.92rem] leading-relaxed text-muted-foreground">{t(`home.p${i + 1}Desc`)}</p>
               </div>
             </div>
           ))}
         </div>
       </section>
 
-      <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
+      <section className="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:px-12">
         <div className="mx-auto max-w-2xl text-center">
           <p className="text-sm font-semibold uppercase tracking-wider text-teal">{t("pub.nav.features", "Features")}</p>
           <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{t("home.featuresHeading", "Everything you need to stay on track")}</h2>
@@ -100,7 +97,7 @@ export function HomePage() {
       </section>
 
       <section className="bg-card">
-        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
+        <div className="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:px-12">
           <div className="grid gap-12 lg:grid-cols-[1fr_1.3fr]">
             <div>
               <p className="text-sm font-semibold uppercase tracking-wider text-teal">{t("pub.nav.howItWorks", "How it works")}</p>
@@ -127,7 +124,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
+      <section className="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:px-12">
         <div className="mx-auto max-w-2xl text-center">
           <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">{t("home.rolesHeading", "One platform, three experiences")}</h2>
           <p className="mt-3 text-muted-foreground">{t("home.rolesSub", "Each role gets its own sign-in, dashboard and permissions.")}</p>
@@ -156,14 +153,14 @@ export function HomePage() {
         <div className="mx-auto max-w-5xl overflow-hidden rounded-3xl bg-gradient-brand p-10 text-center text-primary-foreground shadow-elevated sm:p-14">
           <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">{t("home.ctaHeading", "Start your healthier routine today")}</h2>
           <p className="mx-auto mt-3 max-w-xl text-primary-foreground/85">
-            {t("home.ctaSub", "Create a free account, or explore PillSync instantly with a demo patient, caregiver or administrator account.")}
+            {authOptions.demo ? t("home.ctaSub") : t("home.featuresSub")}
           </p>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
             <Button asChild size="lg" variant="secondary" className="h-12 px-6">
               <Link to="/signup">{t("home.createFree", "Create free account")}</Link>
             </Button>
             <Button asChild size="lg" variant="outline" className="h-12 border-primary-foreground/40 bg-transparent px-6 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground">
-              <Link to="/login">{t("home.tryDemo", "Try a demo account")}</Link>
+              <Link to="/login">{t(authOptions.demo ? "home.tryDemo" : "home.signIn")}</Link>
             </Button>
           </div>
         </div>

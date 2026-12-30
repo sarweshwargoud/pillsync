@@ -132,7 +132,7 @@ const Sidebar = React.forwardRef(
           <SheetContent
             data-sidebar="sidebar"
             data-mobile="true"
-            className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+            className="w-(--sidebar-width) max-w-[90vw] bg-sidebar p-0 text-sidebar-foreground"
             style={{ "--sidebar-width": SIDEBAR_WIDTH_MOBILE }}
             side={side}
           >
@@ -239,7 +239,7 @@ const SidebarRail = React.forwardRef(({ className, ...props }, ref) => {
 SidebarRail.displayName = "SidebarRail";
 
 const SidebarInset = React.forwardRef(({ className, ...props }, ref) => (
-  <main
+  <div
     ref={ref}
     className={cn(
       "relative flex w-full flex-1 flex-col bg-background",

@@ -279,7 +279,7 @@ export function FamilyCaregiverAccessSection({ compact = false, onChanged }) {
       >
         {pendingIncoming.length > 0 && (
           <div className="mb-5 space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-warning">
+            <p className="text-xs font-semibold uppercase tracking-wider text-warning-foreground">
               Incoming Caregiver Requests ({pendingIncoming.length})
             </p>
             <div className="space-y-2.5">

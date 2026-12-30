@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, NavLink } from "react-router-dom";
-import { Mail, Menu, MapPin, Phone } from "lucide-react";
+import { ArrowRight, Mail, Menu, MapPin, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Logo } from "@/components/app/Logo";
@@ -18,41 +18,42 @@ export function PublicLayout({ children }) {
   const [open, setOpen] = useState(false);
   const { language, updatePreferences, t } = usePreferences();
   return (
-    <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/80 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6">
+    <div className="public-site flex min-h-screen flex-col bg-background">
+      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/95 backdrop-blur-md">
+        <div className="mx-auto flex h-18 max-w-7xl items-center gap-5 px-5 sm:px-8 lg:h-21 lg:px-12">
           <Link to="/" aria-label="PillSync home">
             <Logo />
           </Link>
-          <nav className="hidden flex-1 items-center justify-center gap-1 md:flex" aria-label="Main">
+          <nav className="hidden flex-1 items-center justify-center gap-2 lg:flex xl:gap-5" aria-label="Main">
             {LINKS.map((l) => (
               <NavLink
                 key={l.to}
                 to={l.to}
                 end={l.to === "/"}
                 className={({ isActive }) =>
-                  `rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-foreground ${isActive ? "text-primary" : "text-muted-foreground"}`
+                  `public-nav-link px-2 py-2 text-[0.96rem] font-medium transition-colors hover:text-primary ${isActive ? "text-primary" : "text-foreground/85"}`
                 }
               >
                 {t(l.key, l.fallback)}
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto hidden items-center gap-2 md:flex">
+          <div className="ml-auto hidden items-center gap-2 lg:flex">
             <LanguageSelector
               compact
+              className="border-transparent bg-transparent px-2 text-sm shadow-none"
               align="end"
               value={language}
               onChange={(code) => void updatePreferences({ preferred_language: code })}
             />
-            <Button asChild variant="ghost">
+            <Button asChild variant="ghost" className="rounded-full text-[0.96rem]">
               <Link to="/login">{t("pub.nav.login", "Login")}</Link>
             </Button>
-            <Button asChild>
-              <Link to="/signup">{t("pub.nav.getStarted", "Get Started")}</Link>
+            <Button asChild className="h-11 rounded-full px-5 text-[0.94rem]">
+              <Link to="/signup">{t("pub.nav.getStarted", "Get Started")} <ArrowRight /></Link>
             </Button>
           </div>
-          <div className="ml-auto flex items-center gap-2 md:hidden">
+          <div className="ml-auto flex items-center gap-1 lg:hidden">
             <LanguageSelector
               compact
               align="end"
@@ -65,7 +66,7 @@ export function PublicLayout({ children }) {
                   <Menu className="size-5" />
                 </Button>
               </SheetTrigger>
-              <SheetContent side="right" className="w-72">
+              <SheetContent side="right" className="w-72 overflow-y-auto" aria-describedby={undefined}>
                 <SheetHeader>
                   <SheetTitle>
                     <Logo />
@@ -91,7 +92,7 @@ export function PublicLayout({ children }) {
           </div>
         </div>
       </header>
-      <main className="flex-1">{children}</main>
+      <main className="flex-1 animate-page-in">{children}</main>
       <Footer t={t} />
     </div>
   );
@@ -100,7 +101,7 @@ export function PublicLayout({ children }) {
 function Footer({ t }) {
   return (
     <footer className="border-t bg-card">
-      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr_1.2fr]">
+      <div className="mx-auto grid max-w-7xl gap-8 px-5 py-12 sm:grid-cols-2 sm:px-8 lg:px-12 lg:grid-cols-[1.4fr_1fr_1fr_1.2fr]">
         <div>
           <Logo />
           <p className="mt-3 max-w-xs text-sm text-muted-foreground">{t("pub.footer.tagline", "Smarter Medication. Healthier Living.")}</p>

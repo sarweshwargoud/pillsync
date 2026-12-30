@@ -55,9 +55,10 @@ export async function readCachedPatientSnapshot(userId) {
   }
 }
 
-export async function enqueueOfflineDoseAction({ doseId, status, payload, medicationName }) {
-  const client_event_id = `dose_${payload.medication_id}_${payload.scheduled_for}_${status}_${crypto.randomUUID().slice(0, 8)}`;
+export async function enqueueOfflineDoseAction({ patientId, doseId, status, payload, medicationName }) {
+  const client_event_id = crypto.randomUUID();
   const event = {
+    patientId,
     client_event_id,
     event_type: status === "taken" ? "dose_taken" : status === "missed" ? "dose_missed" : "dose_snoozed",
     event_payload: {
@@ -93,7 +94,11 @@ export async function enqueueOfflineDoseAction({ doseId, status, payload, medica
   return event;
 }
 
-export async function listOfflineQueue() {
+export async function listOfflineQueue(patientId) {
+  if (!patientId) return [];
+  // Never send another account's event payload or unowned legacy records.
+  const forPatient = (events) => events.filter((event) => event.patientId === patientId);
+  const queued = [];
   try {
     const db = await openDb();
     if (db) {
@@ -103,16 +108,17 @@ export async function listOfflineQueue() {
         req.onsuccess = () => resolve(req.result || []);
         req.onerror = () => resolve([]);
       });
-      if (items.length > 0) return items;
+      queued.push(...forPatient(items));
     }
   } catch {
     // fallback
   }
   try {
-    return JSON.parse(localStorage.getItem("pillsync_offline_queue") || "[]");
+    queued.push(...forPatient(JSON.parse(localStorage.getItem("pillsync_offline_queue") || "[]")));
   } catch {
-    return [];
+    // IndexedDB may still have entries when localStorage is unavailable.
   }
+  return queued.sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
 export async function removeOfflineQueueItems(clientEventIds = []) {

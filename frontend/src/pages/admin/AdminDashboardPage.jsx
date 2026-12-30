@@ -34,7 +34,7 @@ export function AdminDashboardPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Admin overview" description="Platform health, user counts, and recent security activity." />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatLink to="/admin/users" label="Total users" value={s.total_users} hint={`${s.active_users} active`} icon={Users} tone="primary" />
         <StatLink to="/admin/users" label="Patients / caregivers" value={`${s.patients} / ${s.caregivers}`} icon={HeartHandshake} tone="teal" />
         <StatLink to="/admin/monitoring" label="Active medications" value={s.active_medications} icon={Pill} tone="violet" />

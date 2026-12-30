@@ -13,6 +13,14 @@ os.environ["AUTO_SEED_DEMO"] = "false"
 os.environ["ENABLE_SCHEDULER"] = "false"
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["OPENAI_API_KEY"] = ""
+# A local .env may point to production storage, OAuth and notification services.
+os.environ["ENVIRONMENT"] = "test"
+for key in (
+    "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
+    "FIREBASE_CREDENTIALS_PATH", "FIREBASE_CREDENTIALS_JSON", "TWILIO_AUTH_TOKEN",
+    "WHATSAPP_ACCESS_TOKEN", "SENDGRID_API_KEY", "BHASHINI_API_KEY",
+):
+    os.environ[key] = ""
 
 from app.core.database import Base, get_db  # noqa: E402
 import app.models  # noqa: E402, F401

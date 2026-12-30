@@ -1,3 +1,4 @@
+import { useAuth } from "@/context/AuthContext";
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,8 @@ export function GoogleContinueButton({
   onError,
 }) {
   const [loading, setLoading] = useState(false);
+  const { authOptions } = useAuth();
+  if (!authOptions.google) return null;
 
   async function handleClick() {
     onError?.(null);
@@ -62,7 +65,7 @@ export function GoogleContinueButton({
       type="button"
       variant="outline"
       size="lg"
-      className="w-full justify-center gap-2.5 bg-background font-medium"
+      className="h-auto min-h-11 w-full justify-center gap-2.5 whitespace-normal bg-background px-3 py-2 font-medium"
       disabled={disabled || loading}
       onClick={() => void handleClick()}
     >
@@ -73,10 +76,12 @@ export function GoogleContinueButton({
 }
 
 export function AuthOrDivider() {
+  const { authOptions } = useAuth();
+  if (!authOptions.google) return null;
   return (
     <div className="relative my-4 flex items-center justify-center">
       <span className="w-full border-t border-border/80" />
-      <span className="bg-card px-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">or</span>
+      <span className="shrink-0 bg-card px-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">or</span>
       <span className="w-full border-t border-border/80" />
     </div>
   );

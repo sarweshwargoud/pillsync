@@ -3,7 +3,9 @@ from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
@@ -57,10 +59,13 @@ async def _reminder_loop(stop_event: asyncio.Event):
 
 
 def _startup_sync():
-    ensure_storage_bucket()
-    if not settings.is_production or settings.is_sqlite:
+    if not settings.is_sqlite:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    else:
         Base.metadata.create_all(bind=engine)
-    if settings.AUTO_SEED_DEMO and not settings.is_production:
+    ensure_storage_bucket()
+    if settings.AUTO_SEED_DEMO and settings.demo_enabled:
         db = SessionLocal()
         try:
             ensure_demo_accounts(db)
@@ -77,7 +82,8 @@ async def lifespan(app_instance: FastAPI):
 
     stop_event = asyncio.Event()
     scheduler_task = getattr(app_instance.state, "scheduler_task", None)
-    if settings.ENABLE_SCHEDULER and (scheduler_task is None or scheduler_task.done()):
+    # PostgreSQL reminders are owned by the database scheduler.
+    if settings.is_sqlite and settings.ENABLE_SCHEDULER and (scheduler_task is None or scheduler_task.done()):
         scheduler_task = asyncio.create_task(_reminder_loop(stop_event))
         app_instance.state.scheduler_task = scheduler_task
 
@@ -146,7 +152,13 @@ def root_info():
 
 @app.get("/health")
 @app.get(f"{api_prefix}/health")
-def health_check():
+def health_check(response: Response):
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        response.status_code = 503
+        return {"status": "unavailable", "database": "unreachable"}
     return {
         "status": "ok",
         "service": "pillsync-backend",

@@ -195,7 +195,7 @@ export function AdminNotificationsPage() {
 
         <TabsContent value="languages" className="mt-4 space-y-4">
           {langStatus ? (
-            <SectionCard title="Language & Speech Service Availability" description="Live BHASHINI, OpenAI, and Eighth Schedule localization matrix">
+            <SectionCard title="Language & Speech Service Availability" description="Speech, translation and AI configuration">
               <div className="grid gap-3 sm:grid-cols-4 mb-4">
                 <div className="rounded-lg border p-3">
                   <p className="text-xs text-muted-foreground">BHASHINI API</p>
@@ -204,9 +204,9 @@ export function AdminNotificationsPage() {
                   </Badge>
                 </div>
                 <div className="rounded-lg border p-3">
-                  <p className="text-xs text-muted-foreground">OpenAI NLG</p>
-                  <Badge className="mt-1" variant={langStatus.openai_configured ? "success" : "muted"}>
-                    {langStatus.openai_configured ? "Configured" : "Not configured"}
+                  <p className="text-xs text-muted-foreground">{langStatus.gemini_configured ? "Gemini AI" : "OpenAI NLG"}</p>
+                  <Badge className="mt-1" variant={langStatus.gemini_configured || langStatus.openai_configured ? "success" : "muted"}>
+                    {langStatus.gemini_configured || langStatus.openai_configured ? "Configured" : "Not configured"}
                   </Badge>
                 </div>
                 <div className="rounded-lg border p-3">

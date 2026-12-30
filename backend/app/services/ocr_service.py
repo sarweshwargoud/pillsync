@@ -2,6 +2,10 @@ import io
 import json
 import logging
 import re
+import shutil
+import sys
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Literal, Optional
 
 from PIL import Image, ImageFilter, ImageOps
@@ -90,6 +94,7 @@ _NON_MED_KEYWORDS = {
 }
 
 
+@lru_cache(maxsize=1)
 def _load_spacy_nlp():
     try:
         import spacy
@@ -111,43 +116,42 @@ def clean_ocr_text(raw_text: str) -> str:
 
 def extract_text_with_tesseract(file_bytes: bytes, mime_type: str) -> str:
     """Extract text from an image or PDF using PyMuPDF + Pillow + Tesseract OCR."""
-    try:
-        import pytesseract
-    except ImportError as exc:
-        raise RuntimeError(
-            "pytesseract is not installed in this Python environment. Install pytesseract and Tesseract OCR."
-        ) from exc
-
-    if settings.TESSERACT_CMD:
-        pytesseract.pytesseract.tesseract_cmd = settings.TESSERACT_CMD
-
     images: list[Image.Image] = []
     if mime_type == "application/pdf":
-        import fitz
+        import pymupdf
 
-        doc = fitz.open(stream=file_bytes, filetype="pdf")
-        try:
-            # First extract embedded PDF text if present; also render pages for OCR when scanned
-            embedded_chunks = []
-            for page in doc:
-                txt = page.get_text("text").strip()
-                if txt:
-                    embedded_chunks.append(txt)
-                pix = page.get_pixmap(dpi=220)
+        with pymupdf.open(stream=file_bytes, filetype="pdf") as doc:
+            embedded = clean_ocr_text("\n".join(page.get_text("text") for page in doc))
+            if len(embedded) > 20:
+                return embedded
+            for i in range(min(5, len(doc))):
+                pix = doc[i].get_pixmap(dpi=220)
                 images.append(Image.open(io.BytesIO(pix.tobytes("png"))))
-            if embedded_chunks and len("\n".join(embedded_chunks)) > 20:
-                return clean_ocr_text("\n".join(embedded_chunks))
-        finally:
-            doc.close()
     else:
         images.append(Image.open(io.BytesIO(file_bytes)))
+
+    tesseract = settings.TESSERACT_CMD or shutil.which("tesseract")
 
     text_parts: list[str] = []
     for img in images[:5]:
         transposed = ImageOps.exif_transpose(img)
         gray = ImageOps.grayscale(transposed)
         gray = ImageOps.autocontrast(gray).filter(ImageFilter.SHARPEN)
-        txt = pytesseract.image_to_string(gray)
+        if tesseract:
+            import pytesseract
+
+            pytesseract.pytesseract.tesseract_cmd = tesseract
+            txt = pytesseract.image_to_string(gray)
+        else:
+            # PyMuPDF includes the OCR engine on Windows. Only language data is needed.
+            import pymupdf
+
+            data = Path(sys.prefix) / "share" / "tessdata"
+            rgb = gray.convert("RGB")
+            pix = pymupdf.Pixmap(pymupdf.csRGB, rgb.width, rgb.height, rgb.tobytes(), False)
+            ocr = pix.pdfocr_tobytes(tessdata=str(data) if (data / "eng.traineddata").exists() else None)
+            with pymupdf.open(stream=ocr, filetype="pdf") as doc:
+                txt = doc[0].get_text("text")
         if txt:
             text_parts.append(txt)
 

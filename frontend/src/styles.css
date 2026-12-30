@@ -1,18 +1,15 @@
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
+@import "./landing.css";
 
 @custom-variant dark (&:is(.dark *));
 
-/*
- * PillSync design system — trustworthy healthcare SaaS.
- * Primary medical blue, teal secondary, soft off-white canvas, white cards.
- * All colors are oklch tokens; components use semantic classes only.
- */
-
 @theme inline {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-serif: "Newsreader Variable", Georgia, serif;
+  --color-clay: var(--clay);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -71,95 +68,104 @@
 }
 
 :root {
-  --radius: 0.75rem;
-  --background: oklch(0.984 0.003 247.858);
-  --foreground: oklch(0.208 0.042 265.755);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.208 0.042 265.755);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.208 0.042 265.755);
-  --primary: oklch(0.546 0.215 262.881);
-  --primary-foreground: oklch(0.99 0.003 247.858);
-  --primary-soft: oklch(0.955 0.025 259);
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.279 0.041 260.031);
-  --teal: oklch(0.6 0.104 184.704);
-  --teal-foreground: oklch(0.99 0.01 184);
-  --teal-soft: oklch(0.96 0.03 182);
-  --success: oklch(0.627 0.17 149.214);
-  --success-foreground: oklch(0.99 0.01 149);
-  --success-soft: oklch(0.962 0.04 150);
-  --warning: oklch(0.769 0.165 70.08);
-  --warning-foreground: oklch(0.32 0.07 55);
-  --warning-soft: oklch(0.97 0.05 85);
-  --violet: oklch(0.541 0.2 290);
-  --violet-soft: oklch(0.955 0.03 290);
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417);
-  --accent: oklch(0.955 0.025 259);
-  --accent-foreground: oklch(0.42 0.18 263);
-  --destructive: oklch(0.577 0.215 27.325);
-  --destructive-foreground: oklch(0.99 0.003 247.858);
-  --danger-soft: oklch(0.965 0.025 20);
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.91 0.015 255.5);
-  --ring: oklch(0.546 0.215 262.881);
-  --chart-1: oklch(0.546 0.215 262.881);
-  --chart-2: oklch(0.6 0.104 184.704);
-  --chart-3: oklch(0.769 0.165 70.08);
-  --chart-4: oklch(0.577 0.215 27.325);
-  --chart-5: oklch(0.541 0.2 290);
-  --sidebar: oklch(1 0 0);
-  --sidebar-foreground: oklch(0.372 0.044 257.287);
-  --sidebar-primary: oklch(0.546 0.215 262.881);
-  --sidebar-primary-foreground: oklch(0.99 0.003 247.858);
-  --sidebar-accent: oklch(0.955 0.025 259);
-  --sidebar-accent-foreground: oklch(0.42 0.18 263);
-  --sidebar-border: oklch(0.929 0.013 255.508);
-  --sidebar-ring: oklch(0.546 0.215 262.881);
-  --shadow-card: 0 1px 2px 0 color-mix(in oklab, var(--foreground) 5%, transparent),
-    0 1px 3px 0 color-mix(in oklab, var(--foreground) 4%, transparent);
-  --shadow-elevated: 0 12px 32px -12px color-mix(in oklab, var(--primary) 22%, transparent),
-    0 4px 12px -4px color-mix(in oklab, var(--foreground) 8%, transparent);
-  --gradient-brand: linear-gradient(135deg, var(--primary), var(--teal));
-  --gradient-hero: radial-gradient(1200px 500px at 85% -10%, color-mix(in oklab, var(--primary) 12%, transparent), transparent 60%),
-    radial-gradient(900px 400px at -10% 20%, color-mix(in oklab, var(--teal) 10%, transparent), transparent 60%);
+  --radius: 0.875rem;
+  --background: #fbf8ee;
+  --foreground: #1b382e;
+  --card: #fffef9;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #205640;
+  --primary-foreground: #fffcf2;
+  --primary-soft: #e2eddf;
+  --secondary: #f2eddd;
+  --secondary-foreground: var(--foreground);
+  --clay: #ae4e2c;
+  --teal: #23645e;
+  --teal-foreground: var(--primary-foreground);
+  --teal-soft: #dff0eb;
+  --success: #357044;
+  --success-foreground: #fffef9;
+  --success-soft: #e4f2db;
+  --warning: #c08824;
+  --warning-foreground: #815005;
+  --warning-soft: #fff0cf;
+  --violet: #745179;
+  --violet-soft: #f3e8f1;
+  --muted: #f1eee3;
+  --muted-foreground: #59655c;
+  --accent: var(--primary-soft);
+  --accent-foreground: #134831;
+  --destructive: #ac3728;
+  --destructive-foreground: #fffcf6;
+  --danger-soft: #fce6db;
+  --border: #e2dece;
+  --input: #c7c6b6;
+  --ring: var(--primary);
+  --chart-1: var(--primary);
+  --chart-2: #458885;
+  --chart-3: var(--warning);
+  --chart-4: var(--destructive);
+  --chart-5: var(--violet);
+  --sidebar: var(--card);
+  --sidebar-foreground: #44594d;
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --shadow-card: 0 2px 4px #49361005, 0 6px 18px -10px #49361014;
+  --shadow-elevated: 0 16px 36px -12px #4a371329, 0 3px 10px #4a37130a;
+  --gradient-brand: linear-gradient(120deg, var(--primary), #30654e);
+  --gradient-hero: radial-gradient(ellipse at 65% 0%, #f6e9c580, transparent 70%);
 }
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.17 0.03 265);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.623 0.188 259.815);
-  --primary-foreground: oklch(0.99 0.003 247.858);
-  --primary-soft: oklch(0.28 0.06 262);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --teal-soft: oklch(0.28 0.04 184);
-  --success-soft: oklch(0.28 0.05 150);
-  --warning-soft: oklch(0.3 0.05 70);
-  --danger-soft: oklch(0.3 0.06 25);
-  --violet-soft: oklch(0.3 0.06 290);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.9 0.01 256);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
+  --background: #14221c;
+  --foreground: #f9f5e7;
+  --card: #1d3027;
+  --primary: #a3d4ac;
+  --primary-foreground: #13331f;
+  --primary-soft: #294735;
+  --secondary: #32443a;
+  --clay: #ffb493;
+  --teal: #8bcec2;
+  --teal-soft: #1a4240;
+  --success: #a5d78d;
+  --success-foreground: #162e1a;
+  --success-soft: #284230;
+  --warning-soft: #493615;
+  --warning-foreground: #ffd28b;
+  --destructive: #ffab9d;
+  --destructive-foreground: #431710;
+  --danger-soft: #492620;
+  --violet: #ebbaf0;
+  --violet-soft: #463449;
+  --muted: #304039;
+  --muted-foreground: #bbc5b8;
+  --accent-foreground: var(--foreground);
+  --border: #374c40;
+  --input: #62796c;
+  --sidebar-foreground: var(--foreground);
+  --gradient-brand: linear-gradient(120deg, var(--primary), #8dcdb9);
+  --gradient-hero: none;
 }
 
 @layer base {
   * {
     border-color: var(--color-border);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 4px;
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
   }
 
   html {
@@ -220,8 +226,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-page-in {
-    animation: none;
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -249,11 +259,13 @@ html[data-contrast="high"] {
   --muted-foreground: oklch(0.32 0.03 260);
   --border: oklch(0.55 0.02 260);
   --input: oklch(0.45 0.02 260);
-  --primary: oklch(0.42 0.23 262);
+  --primary: #073622;
+  --clay: #792e11;
+  --gradient-hero: none;
   --primary-foreground: oklch(1 0 0);
   --success: oklch(0.45 0.19 149);
   --destructive: oklch(0.48 0.23 27);
-  --ring: oklch(0.25 0.2 262);
+  --ring: var(--primary);
 }
 
 html[data-contrast="high"] *:focus-visible {

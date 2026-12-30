@@ -35,7 +35,7 @@ export function RoleLoginPage() {
   const role = validRole ? roleParam : "patient";
   const card = ROLE_CARD[role];
   const navigate = useNavigate();
-  const { signIn } = useAuth();
+  const { signIn, authOptions } = useAuth();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const autoRan = useRef(false);
@@ -88,12 +88,12 @@ export function RoleLoginPage() {
   }
 
   useEffect(() => {
-    if (validRole && demo && !autoRan.current) {
+    if (authOptions.demo && validRole && demo && !autoRan.current) {
       autoRan.current = true;
       void demoLogin();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [demo, validRole]);
+  }, [authOptions.demo, demo, validRole]);
 
   if (!validRole) return <Navigate to="/login" replace />;
 
@@ -138,9 +138,9 @@ export function RoleLoginPage() {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <Label htmlFor="password">Password</Label>
-              <Link to="/forgot-password" className="text-xs font-medium text-primary hover:underline">
+              {authOptions.password_reset && <Link to="/forgot-password" className="text-xs font-medium text-primary hover:underline">
                 Forgot password?
-              </Link>
+              </Link>}
             </div>
             <PasswordInput id="password" autoComplete="current-password" aria-invalid={!!errors.password} {...form.register("password")} />
             {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
@@ -158,22 +158,22 @@ export function RoleLoginPage() {
         </form>
       </div>
 
-      <div className="mt-4 rounded-2xl border border-dashed border-primary/30 bg-primary-soft/50 p-4">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+      {authOptions.demo && <div className="mt-4 rounded-2xl border border-dashed border-primary/30 bg-primary-soft/50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-sm font-semibold">
               <FlaskConical className="size-4 text-primary" /> Try Demo Account
             </p>
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="break-words text-xs text-muted-foreground">
               {DEMO_ACCOUNTS[role].email} · {DEMO_ACCOUNTS[role].password}
             </p>
           </div>
           <Button type="button" variant="soft" onClick={() => void demoLogin()} disabled={busy !== null}>
             {busy === "demo" && <Loader2 className="size-4 animate-spin" />}
-            Login as Demo {role === "admin" ? "Admin" : ROLE_META[role].label}
+            Demo {role === "admin" ? "Admin" : ROLE_META[role].label}
           </Button>
         </div>
-      </div>
+      </div>}
 
       {role !== "admin" && (
         <p className="mt-6 text-center text-sm text-muted-foreground">

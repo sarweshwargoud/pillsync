@@ -34,7 +34,7 @@ export function DoseCard({ dose, tz, readOnly = false, onChanged }) {
     const doseId = dose.log?.id || "new";
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      await enqueueOfflineDoseAction({ doseId, status, payload, medicationName: m.name });
+      await enqueueOfflineDoseAction({ patientId: m.patient_id, doseId, status, payload, medicationName: m.name });
       await refreshQueue();
       toast.info(t("offline.offlineNotice"));
       setPending(false);
@@ -56,7 +56,7 @@ export function DoseCard({ dose, tz, readOnly = false, onChanged }) {
       await onChanged?.();
     } catch (e) {
       if (!navigator.onLine || e?.code === "ERR_NETWORK") {
-        await enqueueOfflineDoseAction({ doseId, status, payload, medicationName: m.name });
+        await enqueueOfflineDoseAction({ patientId: m.patient_id, doseId, status, payload, medicationName: m.name });
         await refreshQueue();
         toast.info(t("offline.offlineNotice"));
       } else {

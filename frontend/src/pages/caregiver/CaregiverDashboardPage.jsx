@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Bell, Bot, CalendarClock, CalendarPlus, ChevronRight, Package, Sparkles, UserPlus, Users } from "lucide-react";
+import { TrendingUp, AlertTriangle, Bell, Bot, CalendarClock, CalendarPlus, ChevronRight, Package, Sparkles, UserPlus, Users } from "lucide-react";
 import { PageHeader } from "@/components/app/PageHeader";
 import { StatCard } from "@/components/app/StatCard";
 import { SectionCard } from "@/components/app/SectionCard";
@@ -105,9 +105,9 @@ export function CaregiverDashboardPage() {
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Assigned patients" value={patients.length} icon={Users} />
-        <StatCard label="Avg 7d adherence" value={stats.avg === null ? "—" : `${stats.avg}%`} tone={stats.avg !== null && stats.avg >= 85 ? "success" : "default"} />
+        <StatCard label="Avg 7d adherence" icon={TrendingUp} value={stats.avg === null ? "—" : `${stats.avg}%`} tone={stats.avg !== null && stats.avg >= 85 ? "success" : "default"} />
         <StatCard label="Missed today" value={stats.missedToday} tone={stats.missedToday > 0 ? "danger" : "success"} icon={AlertTriangle} />
         <StatCard label="Low-stock medicines" value={stats.lowStock} tone={stats.lowStock > 0 ? "warning" : "default"} icon={Package} />
       </div>
@@ -132,7 +132,7 @@ export function CaregiverDashboardPage() {
                 View all
               </Link>
             </div>
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-1 xl:grid-cols-2">
               {patients.map((p) => (
                 <PatientCard key={p.patient.id} s={p} />
               ))}

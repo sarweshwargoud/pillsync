@@ -102,7 +102,7 @@ export function CaregiverInvitationsSection({ compact = false, refreshTrigger = 
       <div className="space-y-4">
         {incomingPending.length > 0 && (
           <div className="space-y-2.5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-warning">
+            <p className="text-xs font-semibold uppercase tracking-wider text-warning-foreground">
               Invitations From Patients ({incomingPending.length})
             </p>
             {incomingPending.map((inv) => (

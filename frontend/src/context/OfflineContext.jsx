@@ -12,22 +12,23 @@ import {
 const OfflineContext = createContext(null);
 
 export function OfflineProvider({ children }) {
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useAuth();
+  const patientId = user?.id;
   const [isOnline, setIsOnline] = useState(typeof navigator !== "undefined" ? navigator.onLine : true);
   const [pendingCount, setPendingCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState(getLastSyncedTimestamp);
 
   const refreshQueue = useCallback(async () => {
-    const items = await listOfflineQueue();
+    const items = await listOfflineQueue(patientId);
     setPendingCount(items.length);
     return items;
-  }, []);
+  }, [patientId]);
 
   const syncNow = useCallback(async () => {
     if (!isAuthenticated) return;
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
-    const items = await listOfflineQueue();
+    const items = await listOfflineQueue(patientId);
     setPendingCount(items.length);
     if (items.length === 0) return;
 
@@ -45,14 +46,14 @@ export function OfflineProvider({ children }) {
         toast.success(`Synced ${syncedIds.length} offline medication update${syncedIds.length === 1 ? "" : "s"}`);
         window.dispatchEvent(new CustomEvent("pillsync:refresh"));
       }
-      const remaining = await listOfflineQueue();
+      const remaining = await listOfflineQueue(patientId);
       setPendingCount(remaining.length);
     } catch {
       // Keep items safely in IndexedDB until backend is reachable
     } finally {
       setSyncing(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, patientId]);
 
   useEffect(() => {
     void refreshQueue();

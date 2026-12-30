@@ -13,7 +13,6 @@ export function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState(null);
   const [sent, setSent] = useState(false);
-  const [resetToken, setResetToken] = useState(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(e) {
@@ -26,8 +25,7 @@ export function ForgotPasswordPage() {
     setBusy(true);
     setError(null);
     try {
-      const res = await authService.forgotPassword(parsed.data);
-      setResetToken(res.reset_token || null);
+      await authService.forgotPassword(parsed.data);
       setSent(true);
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -48,11 +46,6 @@ export function ForgotPasswordPage() {
           </span>
           <h1 className="mt-5 text-2xl font-bold">Check your inbox</h1>
           <p className="mt-2 text-muted-foreground">If an account exists for {email}, a reset link has been prepared.</p>
-          {resetToken && (
-            <Button asChild className="mt-5">
-              <Link to={`/reset-password?token=${encodeURIComponent(resetToken)}`}>Continue to reset password</Link>
-            </Button>
-          )}
         </div>
       ) : (
         <>

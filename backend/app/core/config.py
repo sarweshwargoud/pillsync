@@ -1,3 +1,4 @@
+import secrets
 from functools import lru_cache
 from typing import List
 from urllib.parse import urlparse
@@ -94,9 +95,22 @@ class Settings(BaseSettings):
                 url = f"{url}{sep}sslmode=require"
         self.DATABASE_URL = url
 
-        if self.ENVIRONMENT.strip().lower() in ("production", "prod"):
+        if len(self.SECRET_KEY.strip()) < 32 or self.SECRET_KEY.lower().startswith(
+            ("change", "replace", "your", "pillsync-dev")
+        ):
+            if self.is_production:
+                raise ValueError("Configure a private signing key of at least 32 characters in SECRET_KEY.")
+            # Local development only. Never sign live sessions using a published placeholder.
+            self.SECRET_KEY = secrets.token_urlsafe(48)
+
+        if not self.demo_enabled:
             self.AUTO_SEED_DEMO = False
         return self
+
+    @property
+    def demo_enabled(self) -> bool:
+        # Public demo credentials (including admin) belong only in a local sandbox.
+        return self.is_sqlite and not self.is_production
 
     @property
     def is_production(self) -> bool:

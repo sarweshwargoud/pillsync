@@ -475,7 +475,7 @@ function Field({ label, error, hint, highlight, className, children }) {
     <div className={cn("space-y-1.5", highlight && "rounded-lg bg-warning-soft p-2 ring-1 ring-warning/50", className)}>
       <Label className="flex items-center gap-1.5">
         {label}
-        {highlight && <span className="rounded bg-warning px-1.5 py-px text-[10px] font-semibold text-warning-foreground">Check</span>}
+        {highlight && <span className="rounded bg-warning-soft px-1.5 py-px text-[10px] font-semibold text-warning-foreground">Check</span>}
       </Label>
       {children}
       {hint && !error && <p className="text-xs text-muted-foreground">{hint}</p>}

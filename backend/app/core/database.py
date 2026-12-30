@@ -5,7 +5,7 @@ from app.core.config import settings
 
 
 def _build_engine():
-    connect_args = {"check_same_thread": False} if settings.is_sqlite else {}
+    connect_args = {"check_same_thread": False} if settings.is_sqlite else {"connect_timeout": 8}
     kwargs = {"pool_pre_ping": not settings.is_sqlite, "future": True}
     if not settings.is_sqlite:
         kwargs["pool_recycle"] = 300

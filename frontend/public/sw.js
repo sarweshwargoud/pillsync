@@ -1,4 +1,4 @@
-const CACHE_NAME = "pillsync-static-v2";
+const CACHE_NAME = "pillsync-static-v3";
 const STATIC_URLS = ["/", "/index.html", "/favicon.svg", "/robots.txt"];
 
 self.addEventListener("install", (event) => {

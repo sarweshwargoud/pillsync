@@ -120,8 +120,8 @@ export function SchedulePage() {
         }
       />
 
-      <div className="grid gap-3 rounded-xl border bg-card p-3 shadow-card sm:flex sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3 shadow-card">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="icon" onClick={() => shift(-1)} aria-label="Previous">
             <ChevronLeft className="size-4" />
           </Button>
@@ -131,7 +131,7 @@ export function SchedulePage() {
           <Button variant="outline" size="icon" onClick={() => shift(1)} aria-label="Next">
             <ChevronRight className="size-4" />
           </Button>
-          <p className="ml-2 truncate font-semibold">{title}</p>
+          <p className="font-semibold sm:ml-2">{title}</p>
         </div>
         <Tabs value={view} onValueChange={(v) => updateSearch({ view: v })}>
           <TabsList>
@@ -145,7 +145,7 @@ export function SchedulePage() {
       {view === "day" && <DayView doses={byDay.get(cursor) ?? []} tz={tz} onChanged={reload} />}
 
       {view === "week" && (
-        <div className="grid gap-3 md:grid-cols-7">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-7">
           {ymdRange(range.from, range.to).map((d) => (
             <button
               key={d}
@@ -193,7 +193,7 @@ export function SchedulePage() {
                   type="button"
                   onClick={() => updateSearch({ view: "day", date: d })}
                   className={cn(
-                    "flex aspect-square flex-col rounded-lg border p-1.5 text-left transition-colors hover:border-primary/40 sm:aspect-[4/3]",
+                    "flex min-h-14 min-w-0 flex-col rounded-lg border p-1 sm:p-1.5 text-left transition-colors hover:border-primary/40 sm:aspect-[4/3]",
                     !inMonth && "opacity-40",
                     d === today && "border-primary bg-primary-soft/40",
                   )}
@@ -208,7 +208,7 @@ export function SchedulePage() {
                     </span>
                   )}
                   {items.length > 0 && (
-                    <span className="mt-auto text-[10px] text-muted-foreground sm:mt-1">
+                    <span className="mt-auto text-[10px] leading-tight text-muted-foreground sm:mt-1">
                       {taken + missed > 0 ? `${taken}/${taken + missed}` : `${items.length} doses`}
                     </span>
                   )}

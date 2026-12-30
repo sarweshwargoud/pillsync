@@ -2,6 +2,7 @@ import { useEffect, useMemo } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
+  Accessibility,
   Activity,
   BarChart3,
   Bell,
@@ -42,6 +43,7 @@ import {
   SidebarProvider,
   SidebarRail,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
@@ -173,6 +175,15 @@ function useTimezoneSync() {
   }, [user?.id, user?.profile, refreshMe]);
 }
 
+function CloseMobileNavOnRouteChange() {
+  const { pathname } = useLocation();
+  const { setOpenMobile } = useSidebar();
+  useEffect(() => {
+    setOpenMobile(false);
+  }, [pathname, setOpenMobile]);
+  return null;
+}
+
 export function AppShell({ role, children }) {
   const { user } = useAuth();
   const { isOnline, pendingCount, syncing, lastSyncedAt, syncNow } = useOffline();
@@ -205,9 +216,10 @@ export function AppShell({ role, children }) {
 
   return (
     <SidebarProvider>
+      <CloseMobileNavOnRouteChange />
       <Sidebar collapsible="icon" className="border-r">
-        <SidebarHeader className="px-3 py-4">
-          <Link to={ROLE_META[role].dashboard} className="flex items-center gap-2 group-data-[collapsible=icon]:justify-center">
+        <SidebarHeader className="px-5 py-5 group-data-[collapsible=icon]:px-2">
+          <Link aria-label="PillSync dashboard" to={ROLE_META[role].dashboard} className="flex items-center gap-2 group-data-[collapsible=icon]:justify-center">
             <span className="group-data-[collapsible=icon]:hidden">
               <Logo />
             </span>
@@ -219,21 +231,26 @@ export function AppShell({ role, children }) {
         <SidebarContent>
           {navGroups.map((section) => (
             <SidebarGroup key={section.group}>
-              <SidebarGroupLabel>{section.group}</SidebarGroupLabel>
+              <SidebarGroupLabel className="text-[0.68rem] font-bold uppercase tracking-[0.13em] text-muted-foreground">{section.group}</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
                   {section.items.map((item) => {
                     const active = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
                     return (
                       <SidebarMenuItem key={item.to}>
-                        <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
-                          <Link to={item.to}>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={active}
+                          tooltip={item.title}
+                          className="h-10 gap-3 rounded-xl px-3 font-medium transition-colors data-[active=true]:bg-primary data-[active=true]:text-primary-foreground"
+                        >
+                          <Link to={item.to} aria-current={active ? "page" : undefined}>
                             <item.icon />
                             <span>{item.title}</span>
                           </Link>
                         </SidebarMenuButton>
                         {item.badge === "unread" && unreadCount > 0 && (
-                          <SidebarMenuBadge className="rounded-full bg-primary text-[10px] text-primary-foreground">
+                          <SidebarMenuBadge className="rounded-full bg-primary-soft text-[10px] text-primary peer-data-[size=default]/menu-button:top-2.5">
                             {unreadCount > 99 ? "99+" : unreadCount}
                           </SidebarMenuBadge>
                         )}
@@ -259,16 +276,17 @@ export function AppShell({ role, children }) {
         <SidebarRail />
       </Sidebar>
       <SidebarInset className="min-w-0 bg-background">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur md:px-5 no-print">
+        <header className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center gap-1 border-b bg-background/95 px-2 py-2 sm:gap-2 backdrop-blur md:px-5 no-print">
           <SidebarTrigger aria-label="Toggle sidebar" />
           <Separator orientation="vertical" className="mx-1 h-5" />
-          <span className="hidden items-center gap-1.5 text-sm text-muted-foreground sm:flex">
+          <span className="hidden items-center gap-1.5 text-sm text-muted-foreground lg:flex">
             <ShieldCheck className="size-4 text-teal" />
             {ROLE_META[role].label} {t("app.workspace")}
           </span>
           <div className="flex-1" />
           <LanguageSelector
             compact
+            className="max-sm:px-2 max-sm:[&>span]:hidden"
             align="end"
             value={language}
             onChange={(code) => void updatePreferences({ preferred_language: code }).then(() => toast.success("Language updated"))}
@@ -279,20 +297,22 @@ export function AppShell({ role, children }) {
               size="sm"
               variant={seniorMode ? "default" : "outline"}
               onClick={() => void updatePreferences({ senior_mode_enabled: !seniorMode })}
-              className="rounded-full text-xs"
+              className="rounded-full px-2 text-xs sm:px-3"
+              aria-pressed={seniorMode}
             >
-              {seniorMode ? t("senior.switchStandard") : t("senior.switchSenior")}
+              <Accessibility className="sm:hidden" />
+              <span className="max-[420px]:sr-only">{seniorMode ? t("senior.switchStandard") : t("senior.switchSenior")}</span>
             </Button>
           )}
           {user?.profile?.is_demo && (
-            <Badge variant="warning" className="hidden rounded-full md:inline-flex">
+            <Badge variant="warning" className="hidden rounded-full xl:inline-flex">
               {t("app.demoBadge")}
             </Badge>
           )}
           <NotificationBell role={role} />
           <ProfileMenu role={role} name={name} email={user?.email || ""} />
         </header>
-        <main key={location.pathname} className="animate-page-in mx-auto w-full max-w-[1400px] p-4 md:p-6 lg:p-8">
+        <main key={location.pathname} className="animate-page-in mx-auto w-full max-w-[1400px] px-4 pt-4 pb-24 md:px-6 md:pt-6 lg:px-8 lg:pt-8">
           {(!isOnline || pendingCount > 0) && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning-soft px-4 py-2.5 text-xs text-warning-foreground no-print">
               <div className="flex items-center gap-2 font-medium">
@@ -339,7 +359,7 @@ function NotificationBell({ role }) {
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[22rem] p-0">
+      <PopoverContent align="end" className="w-[min(22rem,calc(100vw-1rem))] p-0">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <p className="text-sm font-semibold">{t("app.notifications")}</p>
           <Button variant="link" size="sm" className="h-auto p-0 text-xs" disabled={unreadCount === 0} onClick={() => void markAllRead()}>

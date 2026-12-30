@@ -15,19 +15,19 @@ export function StatCard({ label, value, icon: Icon, tone = "primary", hint, int
   return (
     <div
       className={cn(
-        "h-full rounded-xl border bg-card p-4 shadow-card transition-all",
-        interactive && "hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-elevated",
+        "group h-full min-w-0 rounded-xl border bg-card p-3 shadow-card transition duration-200 sm:p-4",
+        interactive && "motion-safe:hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-elevated",
       )}
     >
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-[13px] font-medium text-muted-foreground">{label}</p>
+      <div className="flex min-h-9 items-start justify-between gap-1.5">
+        <p className="text-[0.81rem] leading-snug font-medium text-muted-foreground [overflow-wrap:anywhere]">{label}</p>
         {Icon && (
-          <span className={cn("grid size-9 shrink-0 place-items-center rounded-lg", TONES[tone])}>
-            <Icon className="size-[18px]" />
+          <span className={cn("grid size-7 shrink-0 place-items-center rounded-full sm:size-9", TONES[tone] ?? TONES.primary, interactive && "transition-transform motion-safe:group-hover:rotate-6")}>
+            <Icon className="size-4 sm:size-[18px]" />
           </span>
         )}
       </div>
-      <p className="mt-2 font-display text-2xl font-bold tracking-tight text-foreground">{value}</p>
+      <p className="mt-1 text-[1.65rem] font-semibold tracking-tight text-foreground tabular-nums sm:text-3xl">{value}</p>
       {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
     </div>
   );

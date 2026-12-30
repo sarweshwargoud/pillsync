@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Accessibility, Activity, AlertTriangle, ArrowRight, CalendarCheck, CheckCircle2, Clock, PackageOpen, Pill, Plus, TrendingUp, XCircle } from "lucide-react";
+import { FileScan, Activity, AlertTriangle, ArrowRight, CalendarCheck, CheckCircle2, Clock, PackageOpen, Pill, Plus, TrendingUp, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatLink } from "@/components/app/StatCard";
@@ -108,12 +108,12 @@ export function PatientDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="relative overflow-hidden rounded-2xl border bg-card p-6 shadow-card">
+      <div className="relative overflow-hidden rounded-2xl border border-primary/15 bg-primary-soft/70 p-4 shadow-card sm:p-6">
         <div className="absolute inset-y-0 right-0 w-1/2 bg-hero-glow" aria-hidden="true" />
-        <div className="relative grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+        <div className="relative grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
           <div className="min-w-0">
             <p className="text-sm text-muted-foreground">{formatYmd(today, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight md:text-3xl">
+            <h1 className="mt-2 font-serif text-3xl font-medium tracking-tight md:text-4xl">
               {greetingText}, {firstName}!
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
@@ -127,13 +127,10 @@ export function PatientDashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => void updatePreferences({ senior_mode_enabled: true })}>
-              <Accessibility className="size-4" /> {t("senior.switchSenior")}
+            <Button asChild variant="outline" className="h-auto min-h-10 whitespace-normal px-3 text-xs sm:text-sm">
+              <Link to="/patient/scan-prescription"><FileScan /> {t("dash.scanRx")}</Link>
             </Button>
-            <Button asChild variant="outline">
-              <Link to="/patient/scan-prescription">{t("dash.scanRx")}</Link>
-            </Button>
-            <Button asChild>
+            <Button asChild className="h-auto min-h-10 whitespace-normal px-3 text-xs sm:text-sm">
               <Link to="/patient/medicines">
                 <Plus className="size-4" /> {t("dash.addMedicine")}
               </Link>
@@ -142,7 +139,7 @@ export function PatientDashboardPage() {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-6">
         <StatLink to="/patient/medicines" label={t("dash.activeMeds")} value={stats.active} icon={Pill} tone="primary" />
         <StatLink to="/patient/schedule" label={t("dash.scheduledToday")} value={todayDoses.length} icon={CalendarCheck} tone="teal" />
         <StatLink to="/patient/history" label={t("dash.takenToday")} value={stats.taken} icon={CheckCircle2} tone="success" hint={todayDoses.length ? t("dash.ofDoses", { count: todayDoses.length }) : undefined} />

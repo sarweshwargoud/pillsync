@@ -110,7 +110,7 @@ export function AdminCaregiversPage() {
       </div>
 
       <SectionCard title="Assign caregiver to patient">
-        <form onSubmit={assign} className="grid items-end gap-3 md:grid-cols-4">
+        <form onSubmit={assign} className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div className="space-y-1.5">
             <Label>Caregiver</Label>
             <Select value={caregiverId} onValueChange={setCaregiverId}>
@@ -145,7 +145,7 @@ export function AdminCaregiversPage() {
             <Label htmlFor="rel">Relationship</Label>
             <Input id="rel" value={relationship} onChange={(e) => setRelationship(e.target.value)} />
           </div>
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="flex items-center gap-2 text-xs">
               <Checkbox checked={canStock} onCheckedChange={(v) => setCanStock(v === true)} /> Can manage stock
             </label>

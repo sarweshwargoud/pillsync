@@ -67,7 +67,7 @@ def _create_interaction(client, base_kwargs: dict[str, Any]):
             msg_low = str(exc).lower()
             cooldown_sec = 600.0 if ("429" in msg_low or "rate limit" in msg_low) else 60.0
             _MODEL_COOLDOWN_UNTIL[model_name] = time.monotonic() + cooldown_sec
-            logger.info("Gemini model %s unavailable (%s); trying fallback", model_name, exc)
+            logger.info("Gemini model %s unavailable; trying fallback", model_name)
     assert last_exc is not None
     raise last_exc
 
@@ -75,11 +75,10 @@ def _create_interaction(client, base_kwargs: dict[str, Any]):
 def _format_error(exc: Exception) -> str:
     msg = str(exc)
     if "403" in msg or "PERMISSION_DENIED" in msg or "ACCESS_DENIED" in msg:
-        return (
-            "Gemini API returned 403 PERMISSION_DENIED for the configured GEMINI_API_KEY. "
-            "Enable the Generative Language API (generativelanguage.googleapis.com) or remove key restrictions for this key."
-        )
-    return f"Gemini request failed: {msg}"
+        return "The AI provider rejected the server configuration."
+    if _is_transient_unavailable(exc):
+        return "The AI provider is temporarily unavailable. Please try again later."
+    return "The AI request failed. Please try again."
 
 
 def generate_text(
@@ -106,7 +105,7 @@ def generate_text(
             return None, "Gemini returned an empty response."
         return text, None
     except Exception as exc:
-        logger.warning("Gemini generate_text failed: %s", exc)
+        logger.warning("Gemini generate_text failed: %s", type(exc).__name__)
         return None, _format_error(exc)
 
 
@@ -140,7 +139,7 @@ def generate_structured_json(
             return None, "Gemini returned an empty structured response."
         return json.loads(raw), None
     except Exception as exc:
-        logger.warning("Gemini structured output failed: %s", exc)
+        logger.warning("Gemini structured output failed: %s", type(exc).__name__)
         return None, _format_error(exc)
 
 

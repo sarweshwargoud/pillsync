@@ -36,6 +36,7 @@ from app.schemas.auth import (
 )
 from app.schemas.enhancements import PatientPreferencesSchema
 from app.services.demo_service import ensure_demo_accounts
+from app.services.notification_service import _send_email
 from app.services.google_auth_service import (
     build_google_authorize_url,
     fetch_google_userinfo,
@@ -64,6 +65,8 @@ def _to_current_user(user: Profile, db: Session | None = None) -> CurrentUserRes
 
 
 def _issue_tokens(user: Profile, remember: bool = True, db: Session | None = None) -> TokenResponse:
+    if user.is_demo and not settings.demo_enabled:
+        raise HTTPException(status_code=403, detail="Demo access is disabled.")
     role = user.primary_role
     access = create_access_token(user.id, role, {"roles": user.role_names})
     refresh = create_refresh_token(user.id, role, remember=remember)
@@ -78,6 +81,8 @@ def _issue_tokens(user: Profile, remember: bool = True, db: Session | None = Non
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
+    if email.endswith("@pillsync.demo"):
+        raise HTTPException(status_code=400, detail="Please use a personal email address.")
     if db.query(Profile).filter(Profile.email == email).first():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -90,7 +95,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         password_hash=hash_password(payload.password),
         timezone=payload.timezone or "UTC",
         is_active=True,
-        is_demo=email.endswith("@pillsync.demo"),
+        is_demo=False,
     )
     db.add(user)
     db.flush()
@@ -129,6 +134,8 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             detail="This account has been deactivated. Contact your administrator.",
         )
 
+    if user.is_demo and not settings.demo_enabled:
+        raise HTTPException(status_code=403, detail="Demo access is disabled.")
     roles = user.role_names
     if payload.role and payload.role not in roles:
         actual = roles[0] if roles else None
@@ -223,13 +230,12 @@ def change_password(
 def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
     user = db.query(Profile).filter(Profile.email == email).first()
-    reset_token = create_reset_token(user.id) if user and not user.is_demo else None
-    return {
-        "ok": True,
-        "message": "If an account exists for that email, a password reset link has been prepared.",
-        # Exposed only in non-production environments or when email provider is not configured
-        "reset_token": reset_token,
-    }
+    if not settings.sendgrid_configured:
+        raise HTTPException(status_code=503, detail="Password reset email is unavailable. Contact support.")
+    if user and user.is_active and not user.is_demo:
+        link = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={create_reset_token(user.id)}"
+        _send_email(user.email, "Reset your password", f"Open this link within 30 minutes to reset your password.\n\n{link}")
+    return {"ok": True, "message": "If the account is eligible, a reset link will arrive by email."}
 
 
 @router.post("/reset-password")
@@ -247,8 +253,19 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
 
 @router.post("/demo")
 def setup_demo_accounts(payload: DemoRequest, db: Session = Depends(get_db)):
+    if not settings.demo_enabled:
+        raise HTTPException(status_code=403, detail="Demo setup is disabled.")
     result = ensure_demo_accounts(db, timezone_str=payload.timezone or "Asia/Kolkata")
     return {"ok": True, **result}
+
+
+@router.get("/config")
+def auth_config():
+    return {
+        "demo": settings.demo_enabled,
+        "google": settings.google_oauth_configured,
+        "password_reset": settings.sendgrid_configured,
+    }
 
 
 @router.get("/google/config")

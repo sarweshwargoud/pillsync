@@ -155,6 +155,8 @@ def get_current_user(
             detail="User not found",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if user.is_demo and not settings.demo_enabled:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Demo access is disabled.")
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

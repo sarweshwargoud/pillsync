@@ -59,7 +59,7 @@ export function LanguageSelector({ value = "en", onChange, compact = false, alig
           </Button>
         )}
       </PopoverTrigger>
-      <PopoverContent className="w-[340px] p-2" align={align}>
+      <PopoverContent className="w-[min(340px,calc(100vw-1.5rem))] p-2" align={align}>
         <div className="relative mb-2">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
           <Input

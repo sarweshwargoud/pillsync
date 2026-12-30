@@ -1,3 +1,4 @@
+import { useAuth } from "@/context/AuthContext";
 import { Link } from "react-router-dom";
 import { ArrowRight, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { DEMO_ACCOUNTS, ROLE_META } from "@/utils/constants";
 const ROLES = ["patient", "caregiver", "admin"];
 
 export function LoginChooserPage() {
+  const { authOptions } = useAuth();
   return (
     <AuthLayout>
       <h1 className="text-3xl font-bold tracking-tight">Welcome to PillSync</h1>
@@ -35,34 +37,37 @@ export function LoginChooserPage() {
         })}
       </div>
 
-      <section className="mt-8 rounded-2xl border border-dashed border-primary/30 bg-primary-soft/50 p-5" aria-labelledby="demo-heading">
+      {authOptions.demo && <section className="mt-8 rounded-2xl border border-dashed border-primary/30 bg-primary-soft/50 p-5" aria-labelledby="demo-heading">
         <div className="flex items-center gap-2">
           <FlaskConical className="size-5 text-primary" />
           <h2 id="demo-heading" className="font-semibold">
-            Try Demo Account
+            Try a demo account
           </h2>
         </div>
-        <p className="mt-1 text-sm text-muted-foreground">Explore PillSync with sample data. Demo accounts contain demonstration records only.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Explore PillSync with sample records.</p>
         <div className="mt-4 grid gap-2 sm:grid-cols-3">
           {ROLES.map((role) => (
-            <Button key={role} asChild variant={role === "patient" ? "default" : role === "caregiver" ? "teal" : "outline"} className="h-auto py-2.5">
+            <Button key={role} asChild variant={role === "patient" ? "default" : role === "caregiver" ? "teal" : "outline"} className="h-auto whitespace-normal rounded-full px-2 py-2.5">
               <Link to={`/login/${role}?demo=true`}>
-                Login as Demo {ROLE_META[role].label === "Administrator" ? "Admin" : ROLE_META[role].label}
+                Demo {ROLE_META[role].label === "Administrator" ? "Admin" : ROLE_META[role].label}
               </Link>
             </Button>
           ))}
         </div>
-        <dl className="mt-4 grid gap-1 text-xs text-muted-foreground">
-          {ROLES.map((role) => (
-            <div key={role} className="flex flex-wrap gap-x-2">
-              <dt className="font-medium text-foreground">{ROLE_META[role].label}:</dt>
-              <dd>
-                {DEMO_ACCOUNTS[role].email} · {DEMO_ACCOUNTS[role].password}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+        <details className="mt-4 text-xs text-muted-foreground">
+          <summary className="cursor-pointer font-medium text-primary">Demo credentials</summary>
+          <dl className="mt-2 grid gap-1">
+            {ROLES.map((role) => (
+              <div key={role} className="flex flex-wrap gap-x-2">
+                <dt className="font-medium text-foreground">{ROLE_META[role].label}:</dt>
+                <dd>
+                  {DEMO_ACCOUNTS[role].email} · {DEMO_ACCOUNTS[role].password}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      </section>}
 
       <p className="mt-6 text-center text-sm text-muted-foreground">
         New to PillSync?{" "}

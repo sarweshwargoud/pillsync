@@ -14,6 +14,17 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authOptions, setAuthOptions] = useState({ demo: false, google: false, password_reset: false });
+
+  useEffect(() => {
+    let active = true;
+    authService.getOptions().then((options) => {
+      if (active) setAuthOptions(options);
+    }).catch(() => {
+      // Keep optional sign-in methods hidden until the API confirms availability.
+    });
+    return () => { active = false; };
+  }, []);
 
   const refreshMe = useCallback(async () => {
     const token = getAccessToken();
@@ -80,6 +91,7 @@ export function AuthProvider({ children }) {
 
   const value = {
     user,
+    authOptions,
     loading,
     isAuthenticated: Boolean(user),
     refreshMe,

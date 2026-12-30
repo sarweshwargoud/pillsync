@@ -18,11 +18,11 @@ export function VoiceFloatingButton() {
         className={
           seniorMode
             ? "fixed bottom-5 right-5 z-40 h-16 gap-2.5 rounded-full bg-gradient-brand px-6 text-base font-bold text-primary-foreground shadow-elevated hover:opacity-95 no-print"
-            : "fixed bottom-5 right-5 z-40 h-13 gap-2 rounded-full bg-gradient-brand px-5 text-sm font-semibold text-primary-foreground shadow-elevated hover:opacity-95 no-print"
+            : "fixed bottom-5 right-5 z-40 h-13 gap-2 rounded-full bg-gradient-brand px-4 sm:px-5 text-sm font-semibold text-primary-foreground shadow-elevated hover:opacity-95 no-print"
         }
       >
         <Mic className={seniorMode ? "size-6" : "size-5"} />
-        <span>{t("nav.assistant")}</span>
+        <span className={seniorMode ? undefined : "max-sm:sr-only"}>{t("nav.assistant")}</span>
       </Button>
 
       <Sheet open={open} onOpenChange={setOpen}>

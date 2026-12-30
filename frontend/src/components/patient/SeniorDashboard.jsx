@@ -48,7 +48,7 @@ function SeniorMedCard({ dose, tz, isNext = false, onChanged }) {
     const doseId = dose.log?.id || "new";
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      await enqueueOfflineDoseAction({ doseId, status, payload, medicationName: m.name });
+      await enqueueOfflineDoseAction({ patientId: m.patient_id, doseId, status, payload, medicationName: m.name });
       toast.info(t("offline.offlineNotice"));
       setPending(false);
       await onChanged?.();
@@ -69,7 +69,7 @@ function SeniorMedCard({ dose, tz, isNext = false, onChanged }) {
       await onChanged?.();
     } catch (e) {
       if (!navigator.onLine || e?.code === "ERR_NETWORK") {
-        await enqueueOfflineDoseAction({ doseId, status, payload, medicationName: m.name });
+        await enqueueOfflineDoseAction({ patientId: m.patient_id, doseId, status, payload, medicationName: m.name });
         toast.info(t("offline.offlineNotice"));
       } else {
         toast.error(extractErrorMessage(e, "Could not update dose"));

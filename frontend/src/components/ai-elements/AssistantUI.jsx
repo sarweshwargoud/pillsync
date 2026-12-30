@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { ArrowDownIcon, CornerDownLeftIcon, Loader2 } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -85,7 +85,9 @@ export function MessageResponse({ children, className }) {
 }
 
 export function Shimmer({ children, className, duration = 2, spread = 2 }) {
+  const reducedMotion = useReducedMotion();
   const dynamicSpread = useMemo(() => (children?.length ?? 0) * spread, [children, spread]);
+  if (reducedMotion) return <p className={cn("text-muted-foreground", className)}>{children}</p>;
   return (
     <motion.p
       animate={{ backgroundPosition: "0% center" }}

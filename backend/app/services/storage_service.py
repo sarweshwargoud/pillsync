@@ -21,8 +21,18 @@ def _headers(extra: Optional[dict] = None) -> dict:
 
 
 def _encode_rel_path(rel_path: str) -> str:
-    clean = rel_path.lstrip("/").replace("\\", "/")
-    return "/".join(quote(part, safe="") for part in clean.split("/"))
+    if not rel_path or any(part in ("", ".", "..") or ":" in part for part in rel_path.split("/")) or "\\" in rel_path:
+        raise ValueError("Invalid upload path")
+    return "/".join(quote(part, safe="") for part in rel_path.split("/"))
+
+
+def _upload_target(rel_path: str) -> Path:
+    _encode_rel_path(rel_path)
+    root = Path(settings.UPLOAD_DIR).resolve()
+    target = (root / rel_path).resolve()
+    if not target.is_relative_to(root):
+        raise ValueError("Invalid upload path")
+    return target
 
 
 def ensure_storage_bucket() -> None:
@@ -31,50 +41,45 @@ def ensure_storage_bucket() -> None:
         return
     base = settings.SUPABASE_URL.rstrip("/")
     bucket = settings.SUPABASE_STORAGE_BUCKET
-    try:
-        with httpx.Client(timeout=10.0) as client:
-            res = client.get(f"{base}/storage/v1/bucket/{bucket}", headers=_headers())
-            if res.status_code == 200:
-                return
-            client.post(
+    with httpx.Client(timeout=10.0) as client:
+        res = client.get(f"{base}/storage/v1/bucket/{bucket}", headers=_headers())
+        if res.status_code == 404 or (res.status_code == 400 and res.json().get("message") == "Bucket not found"):
+            res = client.post(
                 f"{base}/storage/v1/bucket",
-                headers=_headers({"Content-Type": "application/json"}),
+                headers=_headers(),
                 json={"id": bucket, "name": bucket, "public": False},
             )
-    except Exception as exc:
-        logger.warning("Could not ensure Supabase Storage bucket %s: %s", bucket, exc)
+            res.raise_for_status()
+            return
+        res.raise_for_status()
+        if res.json().get("public") is not False:
+            raise RuntimeError("PillSync requires a private upload bucket.")
 
 
 def save_upload(rel_path: str, contents: bytes, content_type: str = "application/octet-stream") -> None:
-    """Persist upload bytes to Supabase Storage when configured, plus local fallback cache."""
-    base_dir = Path(settings.UPLOAD_DIR).resolve()
-    dest = (base_dir / rel_path).resolve()
-    if str(dest).startswith(str(base_dir)):
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(contents)
-
+    """Require cloud persistence when configured. Use local storage in offline development."""
+    dest = _upload_target(rel_path)
     if settings.supabase_configured:
         base = settings.SUPABASE_URL.rstrip("/")
         bucket = settings.SUPABASE_STORAGE_BUCKET
         encoded = _encode_rel_path(rel_path)
-        try:
-            with httpx.Client(timeout=20.0) as client:
-                res = client.post(
-                    f"{base}/storage/v1/object/{bucket}/{encoded}",
-                    headers=_headers({"Content-Type": content_type, "x-upsert": "true"}),
-                    content=contents,
-                )
-                if res.status_code >= 400:
-                    logger.warning("Supabase Storage upload returned %s: %s", res.status_code, res.text)
-        except Exception as exc:
-            logger.warning("Supabase Storage upload error for %s: %s", rel_path, exc)
+        with httpx.Client(timeout=20.0) as client:
+            res = client.post(
+                f"{base}/storage/v1/object/{bucket}/{encoded}",
+                headers=_headers({"Content-Type": content_type, "x-upsert": "true"}),
+                content=contents,
+            )
+            res.raise_for_status()
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(contents)
 
 
 def read_upload(rel_path: str) -> Optional[bytes]:
     """Fetch upload bytes from local cache or Supabase Storage."""
-    base_dir = Path(settings.UPLOAD_DIR).resolve()
-    target = (base_dir / rel_path).resolve()
-    if not str(target).startswith(str(base_dir)):
+    try:
+        target = _upload_target(rel_path)
+    except ValueError:
         return None
     if target.exists():
         return target.read_bytes()
@@ -90,8 +95,6 @@ def read_upload(rel_path: str) -> Optional[bytes]:
                     headers=_headers(),
                 )
                 if res.status_code == 200:
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(res.content)
                     return res.content
         except Exception as exc:
             logger.warning("Supabase Storage read error for %s: %s", rel_path, exc)
@@ -100,9 +103,8 @@ def read_upload(rel_path: str) -> Optional[bytes]:
 
 def delete_upload(rel_path: str) -> None:
     """Remove upload bytes from local cache and Supabase Storage."""
-    base_dir = Path(settings.UPLOAD_DIR).resolve()
-    target = (base_dir / rel_path).resolve()
-    if str(target).startswith(str(base_dir)) and target.exists():
+    target = _upload_target(rel_path)
+    if target.exists():
         target.unlink(missing_ok=True)
 
     if settings.supabase_configured:
