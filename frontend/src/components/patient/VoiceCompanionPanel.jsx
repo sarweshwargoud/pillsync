@@ -16,6 +16,7 @@ import { patientService } from "@/services/patientService";
 import { caregiverService } from "@/services/caregiverService";
 import { chatService } from "@/services/chatService";
 import { extractErrorMessage } from "@/services/api";
+import { createDictation } from "@/utils/dictation";
 import { cn } from "@/utils/cn";
 
 const QUICK_PROMPTS = {
@@ -64,7 +65,13 @@ export function VoiceCompanionPanel({ compact = false, caregiver = false }) {
   const [editing, setEditing] = useState(false);
   const [input, setInput] = useState("");
   const [micError, setMicError] = useState(null);
+  const [handsFree, setHandsFree] = useState(false);
+  const [preview, setPreview] = useState("");
+  const [review, setReview] = useState(false);
   const recognitionRef = useRef(null);
+  const sending = useRef(false);
+  const limit = caregiver ? 1000 : 2000;
+  const draft = preview ? [input.trimEnd(), preview].filter(Boolean).join(" ") : input;
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
   const mounted = useRef(false);
@@ -94,11 +101,8 @@ export function VoiceCompanionPanel({ compact = false, caregiver = false }) {
     else patientService.getVoiceHistory(15).then(setTranscripts).catch(() => {});
     return () => {
       mounted.current = false;
-      const rec = recognitionRef.current;
-      if (rec) {
-        rec.onresult = rec.onerror = rec.onend = null;
-        rec.abort?.();
-      }
+      recognitionRef.current?.cancel();
+      recognitionRef.current = null;
     };
   }, [load, caregiver]);
 
@@ -109,6 +113,7 @@ export function VoiceCompanionPanel({ compact = false, caregiver = false }) {
 
   function select(chat) {
     voice.stop();
+    setReview(false);
     setSelected(chat?.id ?? null);
     setMessages(chat?.messages ?? []);
     setInput("");
@@ -140,7 +145,13 @@ export function VoiceCompanionPanel({ compact = false, caregiver = false }) {
 
   async function sendTurn(text, extra = {}) {
     const trimmed = text.trim();
-    if (!trimmed || processing || editing || loading || !mounted.current) return;
+    if (!trimmed || sending.current || recognitionRef.current || editing || loading || !mounted.current) return;
+    if (trimmed.length > limit) {
+      setMicError(`Shorten the message to ${limit} characters before sending.`);
+      return;
+    }
+    sending.current = true;
+    setReview(false);
     voice.stop();
     setMicError(null);
     const id = selected || crypto.randomUUID();
@@ -182,73 +193,76 @@ export function VoiceCompanionPanel({ compact = false, caregiver = false }) {
     } catch (err) {
       setMessages([...next, { role: "assistant", content: extractErrorMessage(err, "Could not reach the assistant."), isError: true }]);
     } finally {
+      sending.current = false;
       setVoiceState("IDLE");
     }
   }
 
   function startListening() {
+    if (busy || sending.current || recognitionRef.current) return;
     setMicError(null);
+    setReview(false);
     voice.stop();
-
-    const SpeechRecognition =
-      typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      setMicError("Browser speech recognition is not supported here. Please type your message or pick a quick question below.");
-      setVoiceState("IDLE");
+      setMicError("Speech recognition is unavailable in this browser. You can still type your question.");
       return;
     }
 
     try {
       const rec = new SpeechRecognition();
-      const meta = getLanguageMeta(language);
-      rec.lang = meta.bcp47;
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-      recognitionRef.current = rec;
-      setVoiceState("LISTENING");
-
-      rec.onresult = (event) => {
-        const transcript = event.results?.[0]?.[0]?.transcript || "";
-        if (transcript.trim()) {
-          void sendTurn(transcript);
-        } else {
-          setMicError("Could not hear speech clearly. Please try again or type below.");
+      rec.lang = getLanguageMeta(language).bcp47;
+      const session = createDictation(rec, {
+        // Never auto-submit a draft the user was already editing.
+        autoSend: handsFree && !input.trim(),
+        onPreview: setPreview,
+        onFinish: ({ text, send, error }) => {
+          if (!mounted.current || recognitionRef.current !== session) return;
+          recognitionRef.current = null;
           setVoiceState("IDLE");
-        }
-      };
-
-      rec.onerror = (event) => {
-        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-          setMicError("Microphone permission was denied. Enable mic access in your browser or use the text box below.");
-        } else {
-          setMicError(`Speech recognition did not succeed (${event.error || "no speech"}). Use text input anytime.`);
-        }
-        setVoiceState("IDLE");
-      };
-
-      rec.onend = () => {
-        setVoiceState((cur) => (cur === "LISTENING" ? "IDLE" : cur));
-      };
-
-      rec.start();
+          setPreview("");
+          if (error === "not-allowed" || error === "service-not-allowed") {
+            setMicError("Microphone access was denied. Allow microphone access or type your question.");
+          } else if (!text) {
+            setMicError("No speech captured. Try again or type your question.");
+          } else if (error) {
+            setMicError("Listening stopped. Check the draft before sending.");
+          }
+          if (!text) return;
+          const message = [input.trimEnd(), text].filter(Boolean).join(" ");
+          if (send && message.length <= limit) {
+            void sendTurn(message);
+          } else {
+            setInput(message);
+            setReview(true);
+          }
+        },
+      });
+      recognitionRef.current = session;
+      setVoiceState("LISTENING");
+      session.start();
     } catch {
-      setMicError("Could not start microphone. Please use the text box below.");
+      recognitionRef.current?.cancel();
+      recognitionRef.current = null;
       setVoiceState("IDLE");
+      setMicError("Could not start the microphone. Please type your question.");
     }
   }
 
-  function stopListening() {
-    try {
-      const rec = recognitionRef.current;
-      if (rec) {
-        rec.onresult = rec.onerror = rec.onend = null;
-        rec.abort();
-        recognitionRef.current = null;
-      }
-    } catch {
-      // ignore
-    }
+  function cancelListening() {
+    recognitionRef.current?.cancel();
+    recognitionRef.current = null;
+    setPreview("");
     setVoiceState("IDLE");
+  }
+
+  function submitMessage(event) {
+    event.preventDefault();
+    if (recognitionRef.current) {
+      recognitionRef.current.stop(true);
+    } else if (!busy) {
+      void sendTurn(input);
+    }
   }
 
   const history = <ChatHistory
@@ -269,7 +283,7 @@ export function VoiceCompanionPanel({ compact = false, caregiver = false }) {
 
       <section className="flex min-w-0 flex-1 flex-col">
         <div className={cn("flex shrink-0 items-center gap-2 border-b py-2.5", compact ? "px-0" : "px-3 md:px-5")}>
-          <Button size="icon-sm" variant="ghost" aria-label="Open chat history" className={cn(!compact && "lg:hidden")} onClick={() => setDrawer(true)}>
+          <Button size="icon-sm" variant="ghost" aria-label="Open chat history" disabled={listening} className={cn(!compact && "lg:hidden")} onClick={() => setDrawer(true)}>
             <History />
           </Button>
           <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{title || (caregiver ? "Caregiver assistant" : t("nav.assistant"))}</h1>
@@ -286,6 +300,10 @@ export function VoiceCompanionPanel({ compact = false, caregiver = false }) {
               <label className="flex items-center gap-2">
                 <input type="checkbox" className="size-4 accent-primary" checked={auto} disabled={processing} onChange={(e) => { setAuto(e.target.checked); voice.stop(); }} />
                 Read replies automatically
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" className="size-4 accent-primary" checked={handsFree} disabled={listening} onChange={(e) => setHandsFree(e.target.checked)} />
+                {t("voice.handsFree")}
               </label>
               <div className="space-y-2 border-t pt-3">
                 <label className="flex items-center gap-2">
@@ -362,6 +380,16 @@ export function VoiceCompanionPanel({ compact = false, caregiver = false }) {
         </div>
 
         <div className={cn("mx-auto w-full max-w-3xl shrink-0 pt-2", !compact && "px-3 pb-3 sm:px-7 sm:pb-5")}>
+          {listening && (
+            <div className="mb-2 flex items-center justify-center gap-2 text-xs text-primary">
+              <AudioLines className="size-4 shrink-0 motion-safe:animate-pulse" />
+              <span role="status">{handsFree && !input.trim() ? t("voice.autoListening") : t("voice.recording")}</span>
+              <Button type="button" size="sm" variant="ghost" onClick={cancelListening}>{t("voice.cancel")}</Button>
+            </div>
+          )}
+          {draft.length > limit ? (
+            <p role="alert" className="mb-2 text-center text-xs text-destructive">Shorten the message to {limit} characters before sending.</p>
+          ) : review && !micError && <p role="status" className="mb-2 text-center text-xs text-primary">{t("voice.review")}</p>}
           {(micError || voice.notice) && <p role="status" className="mb-2 text-center text-xs text-muted-foreground">{micError || voice.notice}</p>}
           {voice.playing && <div className="mb-2 flex justify-center">
             <Button size="sm" variant="soft" className="rounded-full" onClick={voice.stop}>
@@ -369,10 +397,10 @@ export function VoiceCompanionPanel({ compact = false, caregiver = false }) {
             </Button>
           </div>}
           <form className="flex items-end gap-2 rounded-[1.65rem] border border-primary/20 bg-card p-2 shadow-card transition focus-within:border-primary/50 focus-within:ring-3 focus-within:ring-primary/10"
-            onSubmit={(e) => { e.preventDefault(); if (!busy) void sendTurn(input); }}>
-            <textarea ref={inputRef} value={input} rows={1} maxLength={caregiver ? 1000 : 2000} aria-label="Message PillSync" placeholder={listening ? t("voice.listening") : t("voice.placeholder")}
+            onSubmit={submitMessage}>
+            <textarea ref={inputRef} value={draft} readOnly={listening} rows={1} maxLength={limit} aria-label="Message PillSync" placeholder={listening ? t("voice.listening") : t("voice.placeholder")}
               className="max-h-32 min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2 pl-3 text-base leading-6 outline-none [field-sizing:content] placeholder:text-muted-foreground"
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => { setReview(false); setMicError(null); setInput(e.target.value); }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
@@ -381,10 +409,10 @@ export function VoiceCompanionPanel({ compact = false, caregiver = false }) {
               }}
             />
             <Button type="button" size="icon-lg" aria-label={listening ? "Stop listening" : "Speak a question"} disabled={processing || loading || editing}
-              variant={listening ? "destructive" : "soft"} className={cn("shrink-0 rounded-full", listening && "motion-safe:animate-pulse")} onClick={listening ? stopListening : startListening}>
+              variant={listening ? "destructive" : "soft"} className={cn("shrink-0 rounded-full", listening && "motion-safe:animate-pulse")} onClick={listening ? () => recognitionRef.current?.stop() : startListening}>
               {listening ? <MicOff /> : <Mic />}
             </Button>
-            <Button type="submit" size="icon-lg" disabled={busy || !input.trim()} aria-label="Send message" className="shrink-0 rounded-full"><ArrowUp /></Button>
+            <Button type="submit" size="icon-lg" disabled={processing || editing || loading || !draft.trim() || draft.length > limit || (listening && !preview)} aria-label="Send message" className="shrink-0 rounded-full"><ArrowUp /></Button>
           </form>
           <p className="mt-2 flex items-center justify-center gap-1.5 text-center text-[11px] leading-relaxed text-muted-foreground">
             <ShieldCheck className="size-3.5 shrink-0" /> {caregiver ? "Only active patient assignments are available." : "Check important details with your clinician before changing a dose."}
