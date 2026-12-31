@@ -313,6 +313,17 @@ export function VoiceCompanionPanel({ compact = false, caregiver = false }) {
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   {voice.available ? "When enabled, reply text, including any health details, goes to ElevenLabs for playback. This choice lasts until you leave this chat page." : "ElevenLabs is unavailable. You can still use your browser voice."}
                 </p>
+                {voice.available && (
+                  <>
+                    <Button type="button" variant="soft" size="sm" className="w-full rounded-full"
+                      onClick={voice.testElevenLabs} disabled={busy || voice.playing}>
+                      <Volume2 /> Test ElevenLabs
+                    </Button>
+                    <p role="status" className="text-xs leading-relaxed text-muted-foreground">
+                      {voice.testStatus || "Plays a short English sample without using your chat."}
+                    </p>
+                  </>
+                )}
               </div>
             </PopoverContent>
           </Popover>

@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from app.core.config import settings
 from app.core.security import verify_password
 from app.models.user import Profile
+from app.models.notification import Notification, NotificationDelivery
 from app.services import supabase_auth as provider
 
 
@@ -45,6 +46,7 @@ def test_verified_signup_and_roles(client, db_session, monkeypatch):
     authenticate.return_value = session(uid, email, "admin")
     assert client.post("/api/auth/login", json={**payload, "role": "admin"}).status_code == 403
     assert db_session.get(Profile, uid) is None
+    assert db_session.query(Notification).filter_by(user_id=uid).count() == 0
     authenticate.return_value = session(uid, email, "caregiver")
     res = client.post("/api/auth/login", json=payload)
     assert res.status_code == 200
@@ -53,6 +55,11 @@ def test_verified_signup_and_roles(client, db_session, monkeypatch):
     assert db_session.get(Profile, uid).password_hash == provider.PROVIDER_PASSWORD
     assert client.post("/api/auth/login", json={**payload, "role": "admin"}).status_code == 403
     assert client.post("/api/auth/token", data={"username": email, "password": payload["password"]}).status_code == 200
+    welcome = db_session.query(Notification).filter_by(user_id=uid, notification_type="system").one()
+    assert welcome.dedupe_key == f"welcome:{uid}"
+    assert "invitation" in welcome.message and not welcome.is_read
+    delivery = db_session.query(NotificationDelivery).filter_by(notification_id=welcome.id).one()
+    assert delivery.channel == "in_app" and delivery.status == "delivered"
 
 
 def test_legacy_import_waits_for_password_and_verification(client, monkeypatch, db_session):

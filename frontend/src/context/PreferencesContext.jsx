@@ -141,7 +141,7 @@ export function PreferencesProvider({ children }) {
   }, []);
 
   const speak = useCallback(
-    (text, { language, audioBase64, mimeType = "audio/wav", onPlaybackError } = {}) => {
+    (text, { language, audioBase64, mimeType = "audio/wav", onPlaybackError, onPlaybackEnd } = {}) => {
       const langCode = language || prefs.preferred_language || "en";
       stopSpeaking();
       const seq = speechSeqRef.current;
@@ -153,7 +153,10 @@ export function PreferencesProvider({ children }) {
           audioRef.current = audio;
           setSpeaking(true);
           audio.onended = () => {
-            if (speechSeqRef.current === seq) setSpeaking(false);
+            if (speechSeqRef.current !== seq || audioRef.current !== audio) return;
+            audioRef.current = null;
+            setSpeaking(false);
+            onPlaybackEnd?.();
           };
           const failed = () => {
             if (speechSeqRef.current !== seq || audioRef.current !== audio) return;

@@ -2,6 +2,7 @@ from urllib.parse import parse_qs, urlparse
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
+from app.models.notification import Notification
 from app.routers import auth as auth_router
 
 
@@ -29,7 +30,7 @@ def test_google_oauth_unconfigured_and_origin_validation(client: TestClient, mon
     assert bad_origin.status_code == 400
 
 
-def test_google_oauth_signup_login_and_rbac(client: TestClient, monkeypatch):
+def test_google_oauth_signup_login_and_rbac(client: TestClient, monkeypatch, db_session):
     monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "test-google-client-id")
     monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "test-google-client-secret")
     monkeypatch.setattr(settings, "CORS_ORIGINS", "https://pillsync-ivory.vercel.app,http://localhost:5174")
@@ -93,6 +94,8 @@ def test_google_oauth_signup_login_and_rbac(client: TestClient, monkeypatch):
     )
     assert ok_existing.status_code == 200
     assert ok_existing.json()["is_new_user"] is False
+    welcome = db_session.query(Notification).filter_by(user_id=body["user"]["id"], notification_type="system").one()
+    assert "first medicine" in welcome.message
 
     # 3. Role mismatch check: same patient email cannot sign into caregiver role
     cg_url = client.get(

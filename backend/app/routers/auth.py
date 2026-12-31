@@ -44,7 +44,7 @@ from app.schemas.auth import (
 from app.schemas.enhancements import PatientPreferencesSchema
 from app.services import supabase_auth as provider
 from app.services.demo_service import ensure_demo_accounts
-from app.services.notification_service import _send_email
+from app.services.notification_service import _send_email, dispatch_notification
 from app.services.google_auth_service import (
     build_google_authorize_url,
     fetch_google_userinfo,
@@ -89,6 +89,19 @@ def _issue_tokens(
     )
 
 
+def _welcome_new_member(db: Session, user_id: str, role: str) -> None:
+    # Only called when provisioning a new profile, after identity verification.
+    dispatch_notification(
+        db, user_id=user_id, notification_type="system", title="Welcome to PillSync",
+        message=(
+            "Start by adding your first medicine and choosing when to receive reminders."
+            if role == "patient" else
+            "Accept an invitation from a patient to see their shared schedule and alerts."
+        ),
+        dedupe_key=f"welcome:{user_id}",
+    )
+
+
 def _provider_tokens(db, session, requested_role=None, *, refresh=False):
     identity = session.get("user") or {}
     uid, email = provider.confirmed_identity(identity)
@@ -125,6 +138,7 @@ def _provider_tokens(db, session, requested_role=None, *, refresh=False):
             )))
         db.add(AuditLog(actor_id=uid, action="user_created", target_type="user", target_id=uid,
                         details={"provider": "supabase", "role": role}))
+        _welcome_new_member(db, uid, role)
         db.flush()
         db.refresh(user)
     if user.email.lower() != email or user.is_demo or not user.is_active or not user.role_names:
@@ -176,6 +190,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     db.add(NotificationPreference(user_id=user.id))
     if payload.role == "patient":
         db.add(PatientPreference(patient_id=user.id))
+    _welcome_new_member(db, user.id, payload.role)
     db.add(
         AuditLog(
             actor_id=user.id,
@@ -476,6 +491,7 @@ def exchange_google_oauth(payload: GoogleExchangeRequest, db: Session = Depends(
 
         db.add(UserRole(user_id=user.id, role=requested_role))
         db.add(NotificationPreference(user_id=user.id))
+        _welcome_new_member(db, user.id, requested_role)
         if requested_role == "patient":
             db.add(
                 PatientPreference(
